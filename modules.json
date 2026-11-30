@@ -13,12 +13,12 @@
   {
     "id": "canvas-bases",
     "name": "Canvas Bases",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "description": "Canvas-style layouts and JSON Canvas materialization for Bases with Kanban TaskNotes cards, Hand/Pan tools, zone drag-out return, and Pomodoro slot rebalancing.",
     "icon": "layout-dashboard",
     "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/canvas-bases.js",
     "minPluginVersion": "3.3.0",
-    "integrity": "7289ce88048fa60dd4e5548b19a3e30567e6dc26104e9e5d1d88af9816fbd73a",
+    "integrity": "a0ef1ad591558cf016283a08f8a46c151b456501dc00fe820484cddfd6ea3379",
     "readme": "https://github.com/amarjt/sync-engine-modules"
   },
   {

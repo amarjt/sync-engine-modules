@@ -4,7 +4,7 @@ Canvas-style layouts, drag-and-drop Assignment Zones, and JSON Canvas materializ
 
 - **Upstream Author:** Callum Alpass (`https://github.com/callumalpass`)
 - **Upstream Base Version:** `0.1.5`
-- **Sync Engine Module Version:** `0.1.6`
+- **Sync Engine Module Version:** `0.1.7`
 
 ---
 
