@@ -11,6 +11,17 @@
     "readme": "https://github.com/amarjt/sync-engine-modules"
   },
   {
+    "id": "canvas-bases",
+    "name": "Canvas Bases",
+    "version": "0.1.6",
+    "description": "Canvas-style layouts and JSON Canvas materialization for Bases with Kanban TaskNotes cards, Hand/Pan tools, zone drag-out return, and Pomodoro slot rebalancing.",
+    "icon": "layout-dashboard",
+    "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/canvas-bases.js",
+    "minPluginVersion": "3.3.0",
+    "integrity": "7289ce88048fa60dd4e5548b19a3e30567e6dc26104e9e5d1d88af9816fbd73a",
+    "readme": "https://github.com/amarjt/sync-engine-modules"
+  },
+  {
     "id": "drive-attachments",
     "name": "Drive Attachments",
     "version": "1.0.0",
@@ -22,6 +33,16 @@
     "readme": "https://sync.consensia.cc/"
   },
   {
+    "id": "tabsdown",
+    "name": "Tabsdown (Patched)",
+    "version": "1.6.3",
+    "description": "Accessible tabbed blocks for Markdown with keystroke isolation, scoped observers, zero layout thrashing, Tab-Panels visual styling, and Command Palette insertion commands.",
+    "icon": "panel-top",
+    "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/tabsdown.js",
+    "minPluginVersion": "3.3.0",
+    "integrity": "c76267edd8efea4225454f9b49c7e301589f7db2f8b802effcd8e6c1cd28ff5e"
+  },
+  {
     "id": "workflow-manager",
     "name": "Workflow & Plugin Manager",
     "version": "1.2.3",
@@ -30,17 +51,6 @@
     "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/workflow-manager.js",
     "minPluginVersion": "3.3.0",
     "integrity": "4e5164838224d010197768fbfb6bda1e90bae1da003b79b091d4758965a7a4ab",
-    "readme": "https://github.com/amarjt/sync-engine-modules"
-  },
-  {
-    "id": "tabsdown",
-    "name": "Tabsdown (Performance Patched)",
-    "version": "1.6.3",
-    "description": "Accessible tabbed blocks for Markdown with keystroke isolation, scoped DOM observation, zero layout thrashing, native Tab-Panels styling, and Command Palette inserters.",
-    "icon": "panel-top",
-    "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/tabsdown.js",
-    "minPluginVersion": "3.3.0",
-    "integrity": "c76267edd8efea4225454f9b49c7e301589f7db2f8b802effcd8e6c1cd28ff5e",
     "readme": "https://github.com/amarjt/sync-engine-modules"
   }
 ]
