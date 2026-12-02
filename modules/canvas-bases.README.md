@@ -4,7 +4,7 @@ Canvas-style layouts, drag-and-drop Assignment Zones, and JSON Canvas materializ
 
 - **Upstream Author:** Callum Alpass (`https://github.com/callumalpass`)
 - **Upstream Base Version:** `0.1.5`
-- **Sync Engine Module Version:** `0.1.11`
+- **Sync Engine Module Version:** `0.1.12`
 
 ---
 
@@ -24,6 +24,7 @@ Canvas-style layouts, drag-and-drop Assignment Zones, and JSON Canvas materializ
 4. **Obsidian-Style Infinite Canvas & Navigation Controls:**
    - Replaced bounded `scrollLeft`/`scrollTop` panning with an Obsidian-style virtual infinite camera (`panX, panY, zoom` via `translate3d` + synced dotted grid background) and `overflow: hidden` viewport (zero horizontal/vertical scrollbars), supporting unbounded coordinates (`-∞..+∞`) and true cursor-anchored zoom anywhere.
    - Added **Select (`V`)** vs **Hand / Pan (`H` or hold `Space`)** tool toggles in `.canvas-bases-canvas-controls`, unconstrained wheel/trackpad panning, `Mod + wheel` cursor-centered zoom, content-bounds **Fit view** / **Reset view**, and clickable zoom percentage reset (`100%`).
+   - Added capture-phase click/focus handoff on `.canvas-bases-view` so clicking anywhere inside the canvas cleanly closes open Obsidian Bases toolbar panels (Sort, Group, Filter, Properties) and menus.
 5. **Automatic Pomodoro Slot Rebalance & Base-Sorted Auto-Realignment:**
    - Automatically triggers single-pass rebalancing on `note.slot` zone drops/drag-outs, pill edits, and debounced TaskNotes `task.updated` / `task-updated` events (`slot`, `priority`, `timeEstimate`, `status`, and habit completions) without a redundant toolbar Rebalance button.
    - When rebalancing moves/spills a task between slots (or clears a slot), cards automatically move into their target slot zone rectangle while preserving existing zone bounds (`canvas-bases-manual-group-*`).
