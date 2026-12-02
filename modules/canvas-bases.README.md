@@ -4,7 +4,7 @@ Canvas-style layouts, drag-and-drop Assignment Zones, and JSON Canvas materializ
 
 - **Upstream Author:** Callum Alpass (`https://github.com/callumalpass`)
 - **Upstream Base Version:** `0.1.5`
-- **Sync Engine Module Version:** `0.1.9`
+- **Sync Engine Module Version:** `0.1.11`
 
 ---
 
@@ -21,8 +21,10 @@ Canvas-style layouts, drag-and-drop Assignment Zones, and JSON Canvas materializ
    - All bottom metadata pills are interactive: `scheduled` & `due` open TaskNotes' native date/time pickers, `timeEstimate` opens a quick duration menu, `slot` opens a Slot Switcher / Clear menu, `projects` opens the linked project note, and the Value/Effort quadrant pill opens a quick triage menu.
 3. **Available-Space-Aware Responsive Toolbar:**
    - Updated `.canvas-bases-view__toolbar`, `.canvas-bases-view__summary`, and `.canvas-bases-view__actions` with clean flex wrapping and `@container` responsive rules so note/group counters never wrap mid-word and action buttons (including **Rebalance Slots**) never clip on narrow panes.
-4. **Consistent Canvas Navigation Controls:**
-   - Added **Select (`V`)** vs **Hand / Pan (`H` or hold `Space`)** tool toggles in `.canvas-bases-canvas-controls`, normal-wheel canvas panning, `Mod + wheel` cursor-centered zoom, and clickable zoom percentage reset (`100%`).
-5. **Pomodoro Slot Allocator & Toolbar Action:**
-   - Added a **Rebalance Slots** toolbar button (`lucide-clock`) that invokes `Flows/TaskNotes/Scripts/pomodoro-slot-planner.js`.
-   - Automatically triggers single-pass rebalancing on `note.slot` zone drops/drag-outs and debounced TaskNotes `task.updated` / `task-updated` events (`slot`, `priority`, `timeEstimate`, `status`, and habit completions).
+4. **Obsidian-Style Infinite Canvas & Navigation Controls:**
+   - Replaced bounded `scrollLeft`/`scrollTop` panning with an Obsidian-style virtual infinite camera (`panX, panY, zoom` via `translate3d` + synced dotted grid background) and `overflow: hidden` viewport (zero horizontal/vertical scrollbars), supporting unbounded coordinates (`-∞..+∞`) and true cursor-anchored zoom anywhere.
+   - Added **Select (`V`)** vs **Hand / Pan (`H` or hold `Space`)** tool toggles in `.canvas-bases-canvas-controls`, unconstrained wheel/trackpad panning, `Mod + wheel` cursor-centered zoom, content-bounds **Fit view** / **Reset view**, and clickable zoom percentage reset (`100%`).
+5. **Automatic Pomodoro Slot Rebalance & Base-Sorted Auto-Realignment:**
+   - Automatically triggers single-pass rebalancing on `note.slot` zone drops/drag-outs, pill edits, and debounced TaskNotes `task.updated` / `task-updated` events (`slot`, `priority`, `timeEstimate`, `status`, and habit completions) without a redundant toolbar Rebalance button.
+   - When rebalancing moves/spills a task between slots (or clears a slot), cards automatically move into their target slot zone rectangle while preserving existing zone bounds (`canvas-bases-manual-group-*`).
+   - Realigns cards both inside every slot zone (2-column grid) and in the unassigned column (left backlog rail) strictly in the active Base sort order (`formula.urgencyScore DESC, timeEstimate ASC`), and preserves zone rectangles on **Reset layout**.
