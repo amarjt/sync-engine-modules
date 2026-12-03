@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.2
+version: 1.0.4
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -101,14 +101,18 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
-  height: 24px;
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  margin: 0;
   border-radius: var(--radius-l, 999px);
   border: var(--border-width) solid transparent;
   background: transparent;
   color: var(--text-muted);
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium);
+  line-height: 1;
   cursor: pointer;
   box-shadow: none;
 }
@@ -137,45 +141,72 @@ const MODULE_CSS = `
 
 .btr-native-quickbar-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--size-4-2);
   margin-inline-start: auto;
 }
 
 .btr-native-group-select {
-  height: 24px;
-  padding: 0 22px 0 8px;
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  max-height: 26px;
+  padding: 0 24px 0 8px;
+  margin: 0;
   font-size: var(--font-ui-smaller);
+  line-height: 24px;
+  border-radius: var(--input-radius, var(--radius-s));
 }
 
 .btr-native-search-wrap {
   position: relative;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  height: 26px;
+  margin: 0;
 }
 
-.btr-native-search {
-  height: 24px;
+.btr-native-view input.btr-native-search {
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  max-height: 26px;
+  width: 190px;
   min-width: 150px;
   max-width: 220px;
-  padding: 2px 24px 2px 8px;
+  padding: 0 24px 0 9px;
+  margin: 0;
   font-size: var(--font-ui-smaller);
+  line-height: 24px;
+  border-radius: var(--input-radius, var(--radius-s));
+  background-image: none;
+}
+
+.btr-native-view input.btr-native-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .btr-native-search-clear {
   position: absolute;
-  inset-inline-end: 4px;
+  inset-inline-end: 5px;
+  top: 50%;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 16px;
   height: 16px;
+  min-height: 16px;
   padding: 0;
+  margin: 0;
   border: 0;
   background: transparent;
   color: var(--text-faint);
   cursor: pointer;
   box-shadow: none;
+  --icon-size: 12px;
 }
 
 .btr-native-search-clear:hover {
@@ -1186,6 +1217,13 @@ function matchesStatusFilter(row, statusFilter, today) {
       return row.info.done;
     case "today":
       return !row.info.done && (row.info.dates.due === today || row.info.dates.scheduled === today);
+    case "week": {
+      if (row.info.done) return false;
+      const weekEnd = addDaysIso(today, 7);
+      const d = row.info.dates.due;
+      const s = row.info.dates.scheduled;
+      return (!!d && d >= today && d <= weekEnd) || (!!s && s >= today && s <= weekEnd);
+    }
     case "overdue":
       return !row.info.done && !!row.info.dates.due && row.info.dates.due < today;
     case "all":
@@ -1448,6 +1486,7 @@ function getPluginClass(app) {
           open: "Open tasks",
           done: "Done tasks",
           today: "Today",
+          week: "Next 7 days",
           overdue: "Overdue",
           all: "All tasks"
         }
@@ -1719,7 +1758,7 @@ function getPluginClass(app) {
     render() {
       const today = todayIso();
       const showQuickBar = this.getFlag("showQuickBar", this.plugin.settings.defaultShowQuickBar);
-      const configuredStatus = this.getOpt("status", { open: 1, done: 1, today: 1, overdue: 1, all: 1 }, "open");
+      const configuredStatus = this.getOpt("status", { open: 1, done: 1, today: 1, week: 1, overdue: 1, all: 1 }, "open");
       const activeStatus = this.statusOverride ?? configuredStatus;
       const validGroups = { none: 1, note: 1, heading: 1, tag: 1, dueBucket: 1, priority: 1, status: 1 };
       const legacyGroup = this.getOpt("group", { none: 1, note: 1, heading: 1, tag: 1, date: 1 }, "none");
@@ -1749,6 +1788,7 @@ function getPluginClass(app) {
         open: queryMatchedAll.filter((r) => matchesStatusFilter(r, "open", today)).length,
         done: queryMatchedAll.filter((r) => matchesStatusFilter(r, "done", today)).length,
         today: queryMatchedAll.filter((r) => matchesStatusFilter(r, "today", today)).length,
+        week: queryMatchedAll.filter((r) => matchesStatusFilter(r, "week", today)).length,
         overdue: queryMatchedAll.filter((r) => matchesStatusFilter(r, "overdue", today)).length
       };
 
@@ -1896,6 +1936,7 @@ function getPluginClass(app) {
         const statusDefs = [
           { id: "open", label: "Open" },
           { id: "today", label: "Today" },
+          { id: "week", label: "Next 7 days" },
           { id: "overdue", label: "Overdue" },
           { id: "done", label: "Done" },
           { id: "all", label: "All" }
@@ -3186,7 +3227,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.2",
+        version: "1.0.4",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
