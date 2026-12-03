@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.13
+version: 1.0.15
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -572,19 +572,16 @@ const MODULE_CSS = `
 
 .btr-native-editable {
   cursor: pointer;
-  border-radius: var(--radius-s);
 }
 
-.btr-native-editable:hover {
-  background: var(--background-modifier-hover);
-}
-
-.btr-native-date-pill {
+.btr-native-date-pill,
+.btr-native-date-empty {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
   border-radius: var(--radius-s);
   font-size: var(--font-ui-smaller);
+  transition: background-color 60ms ease, color 60ms ease, box-shadow 60ms ease, opacity 80ms ease;
 }
 
 .btr-native-date-pill.is-overdue {
@@ -610,6 +607,23 @@ const MODULE_CSS = `
 
 .btr-native-row:hover .btr-native-date-empty {
   opacity: 0.7;
+}
+
+.btr-native-editable:hover .btr-native-date-empty {
+  opacity: 1;
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.btr-native-editable:hover .btr-native-date-pill:not(.is-overdue):not(.is-today) {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.btr-native-editable:hover .btr-native-date-pill.is-overdue,
+.btr-native-editable:hover .btr-native-date-pill.is-today,
+.btr-native-editable:hover .btr-native-prio-pill {
+  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, currentColor 28%, transparent);
 }
 
 .btr-native-date-editor {
@@ -653,6 +667,7 @@ const MODULE_CSS = `
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium);
   white-space: nowrap;
+  transition: box-shadow 60ms ease;
 }
 
 .btr-native-prio-5 {
@@ -701,13 +716,15 @@ const MODULE_CSS = `
   text-overflow: ellipsis;
 }
 
-.btr-native-note-link {
+.btr-native-view a.btr-native-note-link,
+.btr-native-view a.btr-native-group-link {
   color: var(--text-normal);
   text-decoration: none;
   cursor: pointer;
 }
 
-.btr-native-note-link:hover {
+.btr-native-view a.btr-native-note-link:hover,
+.btr-native-view a.btr-native-group-link:hover {
   color: var(--link-color, var(--text-accent));
   text-decoration: underline;
 }
@@ -748,21 +765,11 @@ const MODULE_CSS = `
   color: var(--text-muted);
 }
 
-.btr-native-group-link {
-  color: var(--link-color, var(--text-accent));
-  text-decoration: none;
-  cursor: pointer;
-}
-
-.btr-native-group-link:hover {
-  text-decoration: underline;
-}
-
 .btr-native-group-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px 14px;
   width: 100%;
 }
@@ -770,14 +777,16 @@ const MODULE_CSS = `
 .btr-native-group-main {
   display: inline-flex;
   align-items: center;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .btr-native-group-stats {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: 118px 80px 68px;
   align-items: center;
-  flex-wrap: wrap;
   gap: 10px;
+  flex-shrink: 0;
   margin-inline-start: auto;
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-normal);
@@ -785,8 +794,21 @@ const MODULE_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
+.btr-native-group-stats.has-overdue {
+  grid-template-columns: 118px 80px 68px 78px;
+}
+
+.btr-native-group-stats.has-next {
+  grid-template-columns: 118px 80px 68px 124px;
+}
+
+.btr-native-group-stats.has-overdue.has-next {
+  grid-template-columns: 118px 80px 68px 78px 124px;
+}
+
 .btr-native-group-progress {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: 72px 38px;
   align-items: center;
   gap: 6px;
 }
@@ -801,10 +823,12 @@ const MODULE_CSS = `
 .btr-native-group-pct {
   font-weight: var(--font-medium);
   color: var(--text-normal);
+  text-align: end;
 }
 
 .btr-native-group-stat {
   white-space: nowrap;
+  text-align: end;
 }
 
 .btr-native-group-stat.is-overdue {
@@ -820,7 +844,8 @@ const MODULE_CSS = `
 .btr-native-group-next {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  justify-content: flex-end;
+  gap: 5px;
   white-space: nowrap;
 }
 
@@ -2494,6 +2519,17 @@ function getPluginClass(app) {
         return noteProgressCache.get(path);
       };
 
+      let tableHasOverdue = false;
+      let tableHasNextDue = false;
+      if (taskGroupBy === "note") {
+        for (const r of this.byId.values()) {
+          if (!matchesStatusFilter(r, activeStatus, today) || !matchesQuery(r, tokens)) continue;
+          const p = getNoteProgress(r.path);
+          if (p.overdue > 0) tableHasOverdue = true;
+          if (p.nextDue) tableHasNextDue = true;
+        }
+      }
+
       const hasNativeGrouping = this.baseBuckets.length > 1 || (this.baseBuckets.length === 1 && this.baseBuckets[0].hasKey);
 
       for (let bIdx = 0; bIdx < this.baseBuckets.length; bIdx++) {
@@ -2556,7 +2592,10 @@ function getPluginClass(app) {
               main.createSpan({ cls: "btr-native-group-badge", text: String(tGroup.rows.length) });
               const prog = getNoteProgress(firstRow.path);
               if (prog.total > 0) {
-                this.renderGroupProgress(inner, prog, today);
+                this.renderGroupProgress(inner, prog, today, {
+                  showOverdueCol: tableHasOverdue,
+                  showNextCol: tableHasNextDue
+                });
               }
             } else if (taskGroupBy === "heading" && firstRow?.path) {
               const link = main.createEl("a", {
@@ -2702,10 +2741,15 @@ function getPluginClass(app) {
       right.createSpan({ cls: "btr-native-meta-count" });
     }
 
-    renderGroupProgress(container, prog, today) {
-      const stats = container.createDiv({ cls: "btr-native-group-stats" });
+    renderGroupProgress(container, prog, today, { showOverdueCol = false, showNextCol = false } = {}) {
+      const cls = [
+        "btr-native-group-stats",
+        showOverdueCol ? "has-overdue" : "",
+        showNextCol ? "has-next" : ""
+      ].filter(Boolean).join(" ");
+      const stats = container.createDiv({ cls });
+      const wrap = stats.createSpan({ cls: "btr-native-group-progress" });
       if (prog.percent !== null) {
-        const wrap = stats.createSpan({ cls: "btr-native-group-progress" });
         wrap.createEl("progress", {
           cls: "btr-native-group-bar",
           attr: { max: "100", value: String(prog.percent) }
@@ -2717,21 +2761,27 @@ function getPluginClass(app) {
         text: `${prog.done}/${prog.total} done`
       });
       stats.createSpan({ cls: "btr-native-group-stat", text: `${prog.open} open` });
-      if (prog.overdue > 0) {
-        stats.createSpan({ cls: "btr-native-group-stat is-overdue", text: `${prog.overdue} overdue` });
+      if (showOverdueCol) {
+        if (prog.overdue > 0) {
+          stats.createSpan({ cls: "btr-native-group-stat is-overdue", text: `${prog.overdue} overdue` });
+        } else {
+          stats.createSpan({ cls: "btr-native-group-stat" });
+        }
       }
-      if (prog.nextDue) {
-        const dueCls =
-          prog.nextDue < today
-            ? "is-overdue"
-            : prog.nextDue === today
-              ? "is-today"
-              : prog.nextDue <= addDaysIso(today, 7)
-                ? "is-week"
-                : "";
+      if (showNextCol) {
         const nextWrap = stats.createSpan({ cls: "btr-native-group-next" });
-        nextWrap.createSpan({ cls: "btr-native-group-next-lbl", text: "Next" });
-        nextWrap.createSpan({ cls: `btr-native-date-pill ${dueCls}`.trim(), text: prog.nextDue });
+        if (prog.nextDue) {
+          const dueCls =
+            prog.nextDue < today
+              ? "is-overdue"
+              : prog.nextDue === today
+                ? "is-today"
+                : prog.nextDue <= addDaysIso(today, 7)
+                  ? "is-week"
+                  : "";
+          nextWrap.createSpan({ cls: "btr-native-group-next-lbl", text: "Next" });
+          nextWrap.createSpan({ cls: `btr-native-date-pill ${dueCls}`.trim(), text: prog.nextDue });
+        }
       }
     }
 
@@ -3829,7 +3879,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.13",
+        version: "1.0.15",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
