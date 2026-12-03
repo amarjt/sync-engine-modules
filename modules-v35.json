@@ -3,12 +3,12 @@
     {
       "id": "bases-task-rows",
       "name": "Bases Task Rows",
-      "version": "1.0.1",
+      "version": "1.0.2",
       "description": "Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.",
       "icon": "list-checks",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/bases-task-rows.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "df2fec869a8244a2401c2bef4b6b83f5af83ac684a868dc327a5439d05058a08",
+      "integrity": "1c3ebf30080115287ebc4cfecd862663dbccfbebbda00a2f946af8d5519d25b4",
       "readme": "https://github.com/amarjt/sync-engine-modules"
     },
     {
@@ -66,5 +66,5 @@
       "readme": "https://github.com/amarjt/sync-engine-modules"
     }
   ],
-  "signature": "jz49LVPHftwemLp7MxpE23wseFQX03SY+MW7bQCBGfiXzCvX1Czb3TIcGTfbfA88zIHtUI6+XhVorEJuwHcuiQ=="
+  "signature": "7YOUkg10X2fL1Df7rGumDYZF47FP+aXlbTKiHb5c1GkBds2M6IBY82UZ9a9Uytbeh5MgcbdHdFV8SryisiTwxA=="
 }

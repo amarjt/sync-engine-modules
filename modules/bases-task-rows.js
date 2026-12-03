@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.1
+version: 1.0.2
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -140,6 +140,12 @@ const MODULE_CSS = `
   align-items: center;
   gap: var(--size-4-2);
   margin-inline-start: auto;
+}
+
+.btr-native-group-select {
+  height: 24px;
+  padding: 0 22px 0 8px;
+  font-size: var(--font-ui-smaller);
 }
 
 .btr-native-search-wrap {
@@ -424,13 +430,24 @@ const MODULE_CSS = `
 .btr-native-date-editor {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
 }
 
 .btr-native-date-input {
   height: 24px;
   font-size: var(--font-ui-smaller);
   padding: 0 4px;
+}
+
+.btr-native-date-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-s);
+  --icon-size: 13px;
 }
 
 .btr-native-prio-pill {
@@ -498,6 +515,10 @@ const MODULE_CSS = `
   align-items: center;
 }
 
+.btr-native-group-row {
+  cursor: pointer;
+}
+
 .btr-native-group-row td {
   padding: 8px 10px 5px;
   font-weight: var(--font-semibold);
@@ -507,11 +528,23 @@ const MODULE_CSS = `
   border-bottom: var(--border-width) solid var(--background-modifier-border);
 }
 
+.btr-native-group-chevron {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-inline-end: 6px;
+  color: var(--text-muted);
+  --icon-size: 13px;
+}
+
 .btr-native-group-badge {
   margin-inline-start: 6px;
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-normal);
   color: var(--text-muted);
+}
+
+.btr-native-base-group-row {
+  cursor: pointer;
 }
 
 .btr-native-base-group-row td {
@@ -520,6 +553,13 @@ const MODULE_CSS = `
   color: var(--text-accent);
   background: color-mix(in srgb, var(--background-secondary) 80%, var(--interactive-accent) 6%);
   border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.btr-native-task-md mark {
+  background: var(--text-highlight-bg);
+  color: inherit;
+  padding: 0 2px;
+  border-radius: 2px;
 }
 
 .btr-native-empty {
@@ -1266,6 +1306,71 @@ function computeNoteProgress(tasks, today, filterTags = []) {
   return { open, done, cancelled, total, percent, nextDue, overdue, nextTask };
 }
 
+function formatBaseGroupKey(keyVal) {
+  if (keyVal === null || keyVal === undefined) return "Empty";
+  if (keyVal?.constructor?.name === "NullValue") return "Empty";
+  if (typeof keyVal?.isTruthy === "function" && !keyVal.isTruthy()) {
+    const raw = keyVal.toString?.()?.trim();
+    if (!raw || raw === "null" || raw === "undefined") return "Empty";
+  }
+  const str = keyVal?.toString?.()?.trim();
+  if (!str || str === "null" || str === "undefined" || str === "[object Object]") return "Empty";
+  return str;
+}
+
+const INLINE_MD_TOKEN_RE = /(`[^`]+`|\[\[[^\]\n]+\]\]|\[[^\]\n]+\]\([^)\n]+\)|\*\*[^*\n]+\*\*|~~[^~\n]+~~|==[^=\n]+==|\*[^*\n]+\*)/g;
+
+function renderInlineMarkdownSync(containerEl, text) {
+  if (!text) return;
+  let lastIndex = 0;
+  INLINE_MD_TOKEN_RE.lastIndex = 0;
+  let m;
+  while ((m = INLINE_MD_TOKEN_RE.exec(text)) !== null) {
+    if (m.index > lastIndex) {
+      containerEl.appendText(text.slice(lastIndex, m.index));
+    }
+    const tok = m[0];
+    if (tok.startsWith("`") && tok.endsWith("`")) {
+      containerEl.createEl("code", { text: tok.slice(1, -1) });
+    } else if (tok.startsWith("[[") && tok.endsWith("]]")) {
+      const inner = tok.slice(2, -2);
+      const pipeIdx = inner.indexOf("|");
+      const target = (pipeIdx >= 0 ? inner.slice(0, pipeIdx) : inner).trim();
+      const label = (pipeIdx >= 0 ? inner.slice(pipeIdx + 1) : inner).trim();
+      const a = containerEl.createEl("a", {
+        cls: "internal-link",
+        text: label || target,
+        href: target
+      });
+      a.setAttribute("data-href", target);
+    } else if (tok.startsWith("[")) {
+      const mid = tok.indexOf("](");
+      const label = tok.slice(1, mid);
+      const href = tok.slice(mid + 2, -1);
+      containerEl.createEl("a", {
+        cls: "external-link",
+        text: label || href,
+        href,
+        attr: { target: "_blank", rel: "noopener" }
+      });
+    } else if (tok.startsWith("**") && tok.endsWith("**")) {
+      containerEl.createEl("strong", { text: tok.slice(2, -2) });
+    } else if (tok.startsWith("~~") && tok.endsWith("~~")) {
+      containerEl.createEl("del", { text: tok.slice(2, -2) });
+    } else if (tok.startsWith("==") && tok.endsWith("==")) {
+      containerEl.createEl("mark", { text: tok.slice(2, -2) });
+    } else if (tok.startsWith("*") && tok.endsWith("*")) {
+      containerEl.createEl("em", { text: tok.slice(1, -1) });
+    } else {
+      containerEl.appendText(tok);
+    }
+    lastIndex = m.index + tok.length;
+  }
+  if (lastIndex < text.length) {
+    containerEl.appendText(text.slice(lastIndex));
+  }
+}
+
 function getPluginClass(app) {
   const obs = resolveObsidianApi(app);
   const {
@@ -1416,13 +1521,18 @@ function getPluginClass(app) {
       this.byId = new Map();
       this.shownIds = [];
       this.selected = new Set();
+      this.collapsedGroups = new Set();
       this.trackedPaths = new Set();
       this.fileCache = new Map();
       this.searchQuery = "";
+      this.searchOpen = false;
+      this.nativeSearchBtn = null;
+      this.nativeSearchClickHandler = null;
       this.statusOverride = null;
+      this.groupOverride = null;
+      this.hasLoadedOnce = false;
       this.reloadTimer = null;
       this.generation = 0;
-      this.renderComp = null;
 
       this.rootEl.addEventListener("change", (ev) => this.handleChange(ev));
       this.rootEl.addEventListener("click", (ev) => this.handleClick(ev));
@@ -1434,38 +1544,93 @@ function getPluginClass(app) {
       this.plugin.rowViews.add(this);
       this.registerEvent(
         this.app.metadataCache.on("changed", (file) => {
-          if (this.trackedPaths.has(file.path)) this.scheduleReload();
+          if (this.trackedPaths.has(file.path)) this.scheduleReload(40);
         })
       );
-      if (this.trackedPaths.size > 0 || this.data) {
+      if (this.controller && typeof this.controller.onConfigChanged === "function") {
+        const origOnConfigChanged = this.controller.onConfigChanged;
+        const wrapped = (...args) => {
+          const res = origOnConfigChanged.apply(this.controller, args);
+          Promise.resolve(res).finally(() => {
+            if (this.rootEl?.isConnected) this.scheduleReload(0);
+          });
+          return res;
+        };
+        this.controller.onConfigChanged = wrapped;
+        this.register(() => {
+          if (this.controller && this.controller.onConfigChanged === wrapped) {
+            this.controller.onConfigChanged = origOnConfigChanged;
+          }
+        });
+      }
+      this.setupNativeSearchBridge();
+      if (this.data) {
         this.scheduleReload(0);
       }
     }
 
     onunload() {
       this.plugin.rowViews.delete(this);
+      if (this.nativeSearchBtn && this.nativeSearchClickHandler) {
+        this.nativeSearchBtn.removeEventListener("click", this.nativeSearchClickHandler, true);
+        this.nativeSearchBtn.classList.remove("is-active");
+      }
+      this.nativeSearchBtn = null;
+      this.nativeSearchClickHandler = null;
       if (this.reloadTimer !== null) {
         window.clearTimeout(this.reloadTimer);
         this.reloadTimer = null;
       }
-      this.unloadRenderComp();
       this.rootEl.empty();
     }
 
-    unloadRenderComp() {
-      if (this.renderComp) {
-        try { this.renderComp.unload(); } catch (_) {}
-        this.renderComp = null;
+    setupNativeSearchBridge() {
+      const basesRoot = this.rootEl.closest(".bases-view")?.parentElement;
+      const btn = basesRoot?.querySelector(".bases-toolbar-search :is([role=button], .text-icon-button)");
+      if (!btn || this.nativeSearchBtn === btn) {
+        if (this.nativeSearchBtn) {
+          this.nativeSearchBtn.classList.toggle("is-active", !!(this.searchOpen || this.searchQuery));
+        }
+        return;
       }
+      if (this.nativeSearchBtn && this.nativeSearchClickHandler) {
+        this.nativeSearchBtn.removeEventListener("click", this.nativeSearchClickHandler, true);
+      }
+      const handler = (ev) => {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        if (this.searchOpen && !this.searchQuery) {
+          this.searchOpen = false;
+          this.render();
+          return;
+        }
+        this.searchOpen = true;
+        this.render();
+        const input = this.rootEl.querySelector(".btr-native-search");
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      };
+      btn.addEventListener("click", handler, true);
+      this.nativeSearchBtn = btn;
+      this.nativeSearchClickHandler = handler;
+      btn.classList.toggle("is-active", !!(this.searchOpen || this.searchQuery));
     }
 
     onDataUpdated() {
       this.statusOverride = null;
-      this.scheduleReload(60);
+      this.groupOverride = null;
+      this.scheduleReload(this.hasLoadedOnce ? 40 : 0);
     }
 
-    scheduleReload(delay = 120) {
+    scheduleReload(delay = 40) {
       if (this.reloadTimer !== null) window.clearTimeout(this.reloadTimer);
+      if (delay <= 0) {
+        this.reloadTimer = null;
+        this.reload();
+        return;
+      }
       this.reloadTimer = window.setTimeout(() => {
         this.reloadTimer = null;
         this.reload();
@@ -1488,31 +1653,30 @@ function getPluginClass(app) {
         ? this.data.groupedData
         : [{ hasKey: () => false, key: null, entries: this.data?.data ?? [] }];
 
-      const buckets = [];
       const seenPaths = new Set();
-      const allRows = [];
-
-      for (const grp of rawGrouped) {
+      const bucketTasks = rawGrouped.map(async (grp) => {
         const hasKey = typeof grp.hasKey === "function" ? grp.hasKey() : false;
-        const groupLabel = hasKey ? (grp.key?.toString?.().trim() || "Empty") : "";
-        const bucketRows = [];
-        for (const entry of grp.entries || []) {
-          const file = entry?.file;
-          if (!(file instanceof TFile) || file.extension !== "md") continue;
-          seenPaths.add(file.path);
-          const rows = await this.readTasksForFile(file, entry);
-          bucketRows.push(...rows);
-          allRows.push(...rows);
-        }
-        buckets.push({ hasKey, label: groupLabel, rows: bucketRows });
-      }
+        const groupLabel = hasKey ? formatBaseGroupKey(grp.key) : "";
+        const entries = (grp.entries || []).filter((e) => e?.file instanceof TFile && e.file.extension === "md");
+        const perFile = await Promise.all(
+          entries.map((entry) => {
+            seenPaths.add(entry.file.path);
+            return this.readTasksForFile(entry.file, entry);
+          })
+        );
+        const bucketRows = perFile.flat();
+        return { hasKey, keyVal: grp.key ?? null, label: groupLabel, rows: bucketRows };
+      });
 
+      const buckets = await Promise.all(bucketTasks);
       if (gen !== this.generation) return;
 
+      const allRows = buckets.flatMap((b) => b.rows);
       for (const cachedPath of [...this.fileCache.keys()]) {
         if (!seenPaths.has(cachedPath)) this.fileCache.delete(cachedPath);
       }
 
+      this.hasLoadedOnce = true;
       this.trackedPaths = seenPaths;
       this.baseBuckets = buckets;
       this.allRows = allRows;
@@ -1557,7 +1721,11 @@ function getPluginClass(app) {
       const showQuickBar = this.getFlag("showQuickBar", this.plugin.settings.defaultShowQuickBar);
       const configuredStatus = this.getOpt("status", { open: 1, done: 1, today: 1, overdue: 1, all: 1 }, "open");
       const activeStatus = this.statusOverride ?? configuredStatus;
-      const taskGroupBy = this.getOpt("taskGroupBy", { none: 1, note: 1, heading: 1, tag: 1, dueBucket: 1, priority: 1, status: 1 }, "none");
+      const validGroups = { none: 1, note: 1, heading: 1, tag: 1, dueBucket: 1, priority: 1, status: 1 };
+      const legacyGroup = this.getOpt("group", { none: 1, note: 1, heading: 1, tag: 1, date: 1 }, "none");
+      const mappedLegacy = legacyGroup === "date" ? "dueBucket" : legacyGroup;
+      const configuredGroup = this.getOpt("taskGroupBy", validGroups, mappedLegacy);
+      const taskGroupBy = this.groupOverride ?? configuredGroup;
       const sortKey = this.getOpt("taskSort", { due: 1, scheduled: 1, priority: 1, text: 1, note: 1, heading: 1, file: 1 }, this.getOpt("rowSort", null, "due"));
       const sortDesc = this.getFlag("taskSortDesc", this.getFlag("descending", false));
       const useMarkdown = this.getFlag("renderMarkdown", this.plugin.settings.renderMarkdown);
@@ -1587,14 +1755,10 @@ function getPluginClass(app) {
       const searchInputActive = this.rootEl.querySelector(".btr-native-search") === activeDocument.activeElement;
       const searchCursor = searchInputActive ? this.rootEl.querySelector(".btr-native-search")?.selectionStart : null;
 
-      this.unloadRenderComp();
-      this.renderComp = new Component();
-      this.renderComp.load();
-
       const frag = createFragment();
 
-      if (showQuickBar) {
-        this.renderQuickBar(frag, activeStatus, statusCounts);
+      if (showQuickBar || this.searchOpen || this.searchQuery) {
+        this.renderQuickBar(frag, activeStatus, statusCounts, taskGroupBy, showQuickBar);
       }
 
       if (this.selected.size > 0) {
@@ -1647,7 +1811,8 @@ function getPluginClass(app) {
 
       const hasNativeGrouping = this.baseBuckets.length > 1 || (this.baseBuckets.length === 1 && this.baseBuckets[0].hasKey);
 
-      for (const bucket of this.baseBuckets) {
+      for (let bIdx = 0; bIdx < this.baseBuckets.length; bIdx++) {
+        const bucket = this.baseBuckets[bIdx];
         const filteredBucket = bucket.rows.filter(
           (r) => matchesStatusFilter(r, activeStatus, today) && matchesQuery(r, tokens)
         );
@@ -1656,21 +1821,35 @@ function getPluginClass(app) {
         const sortedBucket = sortTaskRows(filteredBucket, sortKey, sortDesc);
         totalMatched += sortedBucket.length;
 
-        if (hasNativeGrouping && bucket.hasKey) {
+        const baseGroupId = `base:${bIdx}:${bucket.label}`;
+        const baseCollapsed = hasNativeGrouping && this.collapsedGroups.has(baseGroupId);
+
+        if (hasNativeGrouping) {
           const baseGrpTr = tbody.createEl("tr", { cls: "btr-native-base-group-row" });
+          baseGrpTr.dataset.groupToggle = baseGroupId;
           const baseGrpTd = baseGrpTr.createEl("td", { attr: { colspan: String(totalCols) } });
-          baseGrpTd.createSpan({ text: bucket.label });
+          const chev = baseGrpTd.createSpan({ cls: "btr-native-group-chevron" });
+          setIcon(chev, baseCollapsed ? "chevron-right" : "chevron-down");
+          baseGrpTd.createSpan({ text: bucket.label || "Empty" });
           baseGrpTd.createSpan({ cls: "btr-native-group-badge", text: String(sortedBucket.length) });
         }
 
+        if (baseCollapsed) continue;
+
         const taskGroups = groupTaskRows(sortedBucket, taskGroupBy, today);
         for (const tGroup of taskGroups) {
+          const taskGroupId = `${baseGroupId}|task:${taskGroupBy}:${tGroup.key}`;
+          const taskCollapsed = taskGroupBy !== "none" && this.collapsedGroups.has(taskGroupId);
           if (taskGroupBy !== "none") {
             const grpTr = tbody.createEl("tr", { cls: "btr-native-group-row" });
+            grpTr.dataset.groupToggle = taskGroupId;
             const grpTd = grpTr.createEl("td", { attr: { colspan: String(totalCols) } });
+            const chev = grpTd.createSpan({ cls: "btr-native-group-chevron" });
+            setIcon(chev, taskCollapsed ? "chevron-right" : "chevron-down");
             grpTd.createSpan({ text: tGroup.label });
             grpTd.createSpan({ cls: "btr-native-group-badge", text: String(tGroup.rows.length) });
           }
+          if (taskCollapsed) continue;
           for (const row of tGroup.rows) {
             newShownIds.push(row.id);
             this.renderTaskRow(tbody, row, { today, cols, baseProps, useMarkdown });
@@ -1697,6 +1876,7 @@ function getPluginClass(app) {
 
       this.rootEl.replaceChildren(frag);
       this.syncSelectAllCheckbox();
+      this.setupNativeSearchBridge();
 
       if (searchInputActive) {
         const input = this.rootEl.querySelector(".btr-native-search");
@@ -1708,55 +1888,89 @@ function getPluginClass(app) {
       }
     }
 
-    renderQuickBar(parent, activeStatus, counts) {
+    renderQuickBar(parent, activeStatus, counts, taskGroupBy, showFullBar = true) {
       const bar = parent.createDiv({ cls: "btr-native-quickbar" });
-      const pills = bar.createDiv({ cls: "btr-native-pills" });
+      if (showFullBar) {
+        const pills = bar.createDiv({ cls: "btr-native-pills" });
 
-      const statusDefs = [
-        { id: "open", label: "Open" },
-        { id: "today", label: "Today" },
-        { id: "overdue", label: "Overdue" },
-        { id: "done", label: "Done" },
-        { id: "all", label: "All" }
-      ];
+        const statusDefs = [
+          { id: "open", label: "Open" },
+          { id: "today", label: "Today" },
+          { id: "overdue", label: "Overdue" },
+          { id: "done", label: "Done" },
+          { id: "all", label: "All" }
+        ];
 
-      for (const st of statusDefs) {
-        const btn = pills.createEl("button", {
-          type: "button",
-          cls: `btr-native-pill${activeStatus === st.id ? " is-active" : ""}`
+        for (const st of statusDefs) {
+          const btn = pills.createEl("button", {
+            type: "button",
+            cls: `btr-native-pill${activeStatus === st.id ? " is-active" : ""}`
+          });
+          btn.dataset.status = st.id;
+          btn.createSpan({ text: st.label });
+          btn.createSpan({ cls: "btr-native-pill-count", text: String(counts[st.id] ?? 0) });
+          btn.addEventListener("click", () => {
+            this.statusOverride = st.id;
+            this.config?.set("status", st.id);
+            this.render();
+          });
+        }
+      }
+
+      const right = bar.createDiv({ cls: "btr-native-quickbar-right" });
+      if (showFullBar) {
+        const groupSelect = right.createEl("select", {
+          cls: "dropdown btr-native-group-select",
+          attr: { "aria-label": "Group tasks by" }
         });
-        btn.dataset.status = st.id;
-        btn.createSpan({ text: st.label });
-        btn.createSpan({ cls: "btr-native-pill-count", text: String(counts[st.id] ?? 0) });
-        btn.addEventListener("click", () => {
-          this.statusOverride = st.id;
-          this.config?.set("status", st.id);
+        for (const [val, label] of [
+          ["none", "Group: None"],
+          ["note", "Group: Note"],
+          ["heading", "Group: Heading"],
+          ["tag", "Group: Tag"],
+          ["dueBucket", "Group: Due bucket"],
+          ["priority", "Group: Priority"],
+          ["status", "Group: Status"]
+        ]) {
+          groupSelect.createEl("option", { value: val, text: label });
+        }
+        groupSelect.value = taskGroupBy;
+        groupSelect.addEventListener("change", () => {
+          this.groupOverride = groupSelect.value;
+          this.config?.set("taskGroupBy", groupSelect.value);
           this.render();
         });
       }
 
-      const right = bar.createDiv({ cls: "btr-native-quickbar-right" });
       const searchWrap = right.createDiv({ cls: "btr-native-search-wrap" });
       const input = searchWrap.createEl("input", {
         type: "search",
         cls: "btr-native-search",
-        attr: { placeholder: "Filter tasks, #tags, notes...", "aria-label": "Filter tasks" }
+        attr: { placeholder: "Search tasks, #tags, notes...", "aria-label": "Search tasks" }
       });
       input.value = this.searchQuery;
       input.addEventListener("input", () => {
         this.searchQuery = input.value;
         this.render();
       });
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          this.searchQuery = "";
+          this.searchOpen = false;
+          this.render();
+        }
+      });
 
-      if (this.searchQuery) {
+      if (this.searchQuery || !showFullBar) {
         const clr = searchWrap.createEl("button", {
           type: "button",
           cls: "btr-native-search-clear",
-          attr: { "aria-label": "Clear filter" }
+          attr: { "aria-label": "Clear search" }
         });
         setIcon(clr, "x");
         clr.addEventListener("click", () => {
           this.searchQuery = "";
+          if (!showFullBar) this.searchOpen = false;
           this.render();
         });
       }
@@ -1847,10 +2061,8 @@ function getPluginClass(app) {
       const taskWrap = taskTd.createDiv({ cls: "btr-native-task-wrap" });
       const mdEl = taskWrap.createDiv({ cls: "btr-native-task-md" });
       const displayText = info.text || "(empty task)";
-      if (useMarkdown && MarkdownRenderer?.render) {
-        MarkdownRenderer.render(this.app, displayText, mdEl, row.path, this.renderComp).catch(() => {
-          mdEl.setText(displayText);
-        });
+      if (useMarkdown) {
+        renderInlineMarkdownSync(mdEl, displayText);
       } else {
         mdEl.setText(displayText);
       }
@@ -2003,6 +2215,17 @@ function getPluginClass(app) {
     handleClick(ev) {
       const target = ev.target;
       if (!target) return;
+
+      // Collapsible group header toggle
+      const grpRow = target.closest?.("tr[data-group-toggle]");
+      if (grpRow?.dataset?.groupToggle) {
+        ev.preventDefault();
+        const gid = grpRow.dataset.groupToggle;
+        if (this.collapsedGroups.has(gid)) this.collapsedGroups.delete(gid);
+        else this.collapsedGroups.add(gid);
+        this.render();
+        return;
+      }
 
       // Tag pill click -> add/toggle tag filter in quickbar
       const tagPill = target.closest?.(".btr-native-tags-list .tag");
@@ -2175,18 +2398,54 @@ function getPluginClass(app) {
     }
 
     startInlineDateEdit(td, row, field) {
-      if (td.querySelector("input")) return;
+      if (td.querySelector(".btr-native-date-editor")) return;
       const currentVal = row.info.dates[field] || "";
       td.empty();
       const wrap = td.createDiv({ cls: "btr-native-date-editor" });
+      wrap.addEventListener("click", (e) => e.stopPropagation());
+
       const input = wrap.createEl("input", { type: "date", cls: "btr-native-date-input" });
       input.value = currentVal;
 
+      const applyBtn = wrap.createEl("button", {
+        type: "button",
+        cls: "btr-native-date-btn",
+        attr: { "aria-label": "Apply date", title: "Apply" }
+      });
+      setIcon(applyBtn, "check");
+
+      const todayBtn = wrap.createEl("button", {
+        type: "button",
+        cls: "btr-native-date-btn",
+        attr: { "aria-label": "Set to today", title: "Today" }
+      });
+      setIcon(todayBtn, "calendar-check");
+
+      const clearBtn = wrap.createEl("button", {
+        type: "button",
+        cls: "btr-native-date-btn",
+        attr: { "aria-label": "Clear date", title: "Clear" }
+      });
+      setIcon(clearBtn, "x");
+
       let committed = false;
-      const finish = (save) => {
+      const doc = wrap.ownerDocument || activeDocument;
+
+      const onOutsidePointer = (e) => {
+        if (!wrap.isConnected) {
+          doc.removeEventListener("pointerdown", onOutsidePointer, true);
+          return;
+        }
+        if (!wrap.contains(e.target)) {
+          finish(true);
+        }
+      };
+
+      const finish = (save, overrideVal) => {
         if (committed) return;
         committed = true;
-        const nextVal = input.value.trim();
+        doc.removeEventListener("pointerdown", onOutsidePointer, true);
+        const nextVal = overrideVal !== undefined ? overrideVal : input.value.trim();
         if (!save || nextVal === currentVal) {
           this.render();
           return;
@@ -2194,12 +2453,25 @@ function getPluginClass(app) {
         this.plugin.editRows([row], { type: "date", field, value: nextVal || null }).then(() => this.scheduleReload(0));
       };
 
+      applyBtn.addEventListener("click", () => finish(true));
+      todayBtn.addEventListener("click", () => finish(true, todayIso()));
+      clearBtn.addEventListener("click", () => finish(true, ""));
+
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter") { e.preventDefault(); finish(true); }
         else if (e.key === "Escape") { e.preventDefault(); finish(false); }
       });
-      input.addEventListener("blur", () => finish(true));
+
+      window.setTimeout(() => {
+        if (!committed && wrap.isConnected) {
+          doc.addEventListener("pointerdown", onOutsidePointer, true);
+        }
+      }, 0);
+
       input.focus();
+      try {
+        if (typeof input.showPicker === "function") input.showPicker();
+      } catch (_) {}
     }
 
     startInlineTextEdit(td, row) {
@@ -2354,21 +2626,20 @@ function getPluginClass(app) {
         : [{ hasKey: () => false, key: null, entries: this.data?.data ?? [] }];
 
       const seenPaths = new Set();
-      const buckets = [];
-
-      for (const grp of rawGrouped) {
-        const hasKey = typeof grp.hasKey === "function" ? grp.hasKey() : false;
-        const label = hasKey ? (grp.key?.toString?.().trim() || "Empty") : "";
-        const notes = [];
-        for (const entry of grp.entries || []) {
-          const file = entry?.file;
-          if (!(file instanceof TFile) || file.extension !== "md") continue;
-          seenPaths.add(file.path);
-          const tasks = await this.readTaskInfos(file);
-          notes.push({ file, entry, tasks });
-        }
-        buckets.push({ hasKey, label, notes });
-      }
+      const buckets = await Promise.all(
+        rawGrouped.map(async (grp) => {
+          const hasKey = typeof grp.hasKey === "function" ? grp.hasKey() : false;
+          const label = hasKey ? formatBaseGroupKey(grp.key) : "";
+          const entries = (grp.entries || []).filter((e) => e?.file instanceof TFile && e.file.extension === "md");
+          const notes = await Promise.all(
+            entries.map(async (entry) => {
+              seenPaths.add(entry.file.path);
+              return { file: entry.file, entry, tasks: await this.readTaskInfos(entry.file) };
+            })
+          );
+          return { hasKey, label, notes };
+        })
+      );
 
       if (gen !== this.generation) return;
       for (const cachedPath of [...this.fileCache.keys()]) {
@@ -2915,7 +3186,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.1",
+        version: "1.0.2",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
