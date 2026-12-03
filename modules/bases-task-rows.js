@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.15
+version: 1.0.16
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -153,8 +153,8 @@ const MODULE_CSS = `
 }
 
 .btr-native-collapse-btn {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   padding: 0;
   color: var(--text-muted);
 }
@@ -168,23 +168,23 @@ const MODULE_CSS = `
   position: relative;
   display: inline-flex;
   align-items: center;
-  height: 26px;
+  height: 30px;
   margin: 0;
 }
 
 .btr-native-view input.btr-native-search {
   box-sizing: border-box;
-  height: 26px;
-  min-height: 26px;
-  max-height: 26px;
-  width: 190px;
-  min-width: 150px;
-  max-width: 220px;
-  padding: 0 24px 0 9px;
+  height: 30px;
+  min-height: 30px;
+  max-height: 30px;
+  width: 260px;
+  min-width: 200px;
+  max-width: 340px;
+  padding: 0 28px 0 10px;
   margin: 0;
   font-family: var(--font-interface);
-  font-size: var(--font-ui-smaller);
-  line-height: 24px;
+  font-size: var(--font-ui-small);
+  line-height: 28px;
   color: var(--text-normal);
   background: var(--background-modifier-form-field);
   border: var(--border-width) solid var(--background-modifier-border);
@@ -1381,19 +1381,28 @@ function extractChecklistRows(file, content, listItems, headings, entry) {
   const sortedHeadings = [...(headings || [])]
     .map((h) => ({ line: h.position.start.line, heading: h.heading }))
     .sort((a, b) => a.line - b.line);
-  const taskLines = (listItems || [])
+  const taskItems = (listItems || [])
     .filter((li) => typeof li.task === "string")
-    .map((li) => li.position.start.line)
-    .sort((a, b) => a - b);
+    .sort((a, b) => a.position.start.line - b.position.start.line);
+
+  const parentTaskLines = new Set();
+  for (const li of taskItems) {
+    if (typeof li.parent === "number" && li.parent >= 0) {
+      parentTaskLines.add(li.parent);
+    }
+  }
 
   const rows = [];
   let hIdx = -1;
-  for (const lineNum of taskLines) {
+  for (const li of taskItems) {
+    const lineNum = li.position.start.line;
     const raw = lines[lineNum];
     if (raw === undefined || !parseTaskLineParts(raw)) continue;
     while (hIdx + 1 < sortedHeadings.length && sortedHeadings[hIdx + 1].line < lineNum) hIdx++;
     const info = parseTaskInfo(raw);
     if (!info) continue;
+    const isSubtask = (typeof li.parent === "number" && li.parent >= 0) || /^[ \t]+/.test(raw);
+    const hasSubtasks = parentTaskLines.has(lineNum);
     rows.push({
       id: `${file.path}#${lineNum}`,
       path: file.path,
@@ -1403,6 +1412,8 @@ function extractChecklistRows(file, content, listItems, headings, entry) {
       line: lineNum,
       raw,
       heading: hIdx >= 0 ? sortedHeadings[hIdx].heading : "",
+      isSubtask,
+      hasSubtasks,
       info
     });
   }
@@ -1949,6 +1960,29 @@ function getPluginClass(app) {
       },
       {
         type: "dropdown",
+        key: "taskScope",
+        displayName: "Task source scope",
+        default: "all",
+        options: {
+          all: "All notes & checklists",
+          thisNote: "This note's checklists only",
+          subnotes: "Subtask / linked notes only"
+        }
+      },
+      {
+        type: "dropdown",
+        key: "subtaskMode",
+        displayName: "Subtasks filter",
+        default: "all",
+        options: {
+          all: "Include subtasks (All)",
+          topLevel: "Top-level checklists only",
+          subtasksOnly: "Nested subtasks only",
+          hasSubtasks: "Parent tasks with subtasks"
+        }
+      },
+      {
+        type: "dropdown",
         key: "taskGroupBy",
         displayName: "Group tasks by",
         default: "note",
@@ -2029,7 +2063,12 @@ function getPluginClass(app) {
       this.nativeSortBtn = null;
       this.nativeSortClickHandler = null;
       this._allowNativeSortClick = false;
+      this.nativeFilterBtn = null;
+      this.nativeFilterClickHandler = null;
+      this._allowNativeFilterClick = false;
       this.statusOverride = null;
+      this.scopeOverride = null;
+      this.subtaskOverride = null;
       this.groupOverride = null;
       this.sortOverride = null;
       this.sortDescOverride = null;
@@ -2068,6 +2107,7 @@ function getPluginClass(app) {
       this.setupNativeSearchBridge();
       this.setupNativeGroupBridge();
       this.setupNativeSortBridge();
+      this.setupNativeFilterBridge();
       if (this.data) {
         this.scheduleReload(0);
       }
@@ -2075,24 +2115,19 @@ function getPluginClass(app) {
 
     onunload() {
       this.plugin.rowViews.delete(this);
-      if (this.nativeSearchBtn && this.nativeSearchClickHandler) {
-        this.nativeSearchBtn.removeEventListener("click", this.nativeSearchClickHandler, true);
-        this.nativeSearchBtn.classList.remove("is-active");
+      for (const [btnKey, handlerKey] of [
+        ["nativeSearchBtn", "nativeSearchClickHandler"],
+        ["nativeGroupBtn", "nativeGroupClickHandler"],
+        ["nativeSortBtn", "nativeSortClickHandler"],
+        ["nativeFilterBtn", "nativeFilterClickHandler"]
+      ]) {
+        if (this[btnKey] && this[handlerKey]) {
+          this[btnKey].removeEventListener("click", this[handlerKey], true);
+          this[btnKey].classList.remove("is-active");
+        }
+        this[btnKey] = null;
+        this[handlerKey] = null;
       }
-      this.nativeSearchBtn = null;
-      this.nativeSearchClickHandler = null;
-      if (this.nativeGroupBtn && this.nativeGroupClickHandler) {
-        this.nativeGroupBtn.removeEventListener("click", this.nativeGroupClickHandler, true);
-        this.nativeGroupBtn.classList.remove("is-active");
-      }
-      this.nativeGroupBtn = null;
-      this.nativeGroupClickHandler = null;
-      if (this.nativeSortBtn && this.nativeSortClickHandler) {
-        this.nativeSortBtn.removeEventListener("click", this.nativeSortClickHandler, true);
-        this.nativeSortBtn.classList.remove("is-active");
-      }
-      this.nativeSortBtn = null;
-      this.nativeSortClickHandler = null;
       if (this.reloadTimer !== null) {
         window.clearTimeout(this.reloadTimer);
         this.reloadTimer = null;
@@ -2272,6 +2307,113 @@ function getPluginClass(app) {
       });
     }
 
+    getHostFilePath() {
+      const direct = this.controller?.file?.path || this.controller?.sourceFile?.path || this.controller?.ctx?.file?.path;
+      if (direct && direct.endsWith(".md")) return direct;
+      if (typeof this.app?.workspace?.getLeavesOfType === "function") {
+        for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+          if (leaf.view?.containerEl?.contains(this.rootEl) && leaf.view?.file?.path) {
+            return leaf.view.file.path;
+          }
+        }
+      }
+      const activeFile = this.app?.workspace?.getActiveFile?.();
+      if (activeFile?.extension === "md") return activeFile.path;
+      return null;
+    }
+
+    currentTaskScope() {
+      return this.scopeOverride ?? this.getOpt("taskScope", { all: 1, thisNote: 1, subnotes: 1 }, "all");
+    }
+
+    currentSubtaskMode() {
+      return this.subtaskOverride ?? this.getOpt("subtaskMode", { all: 1, topLevel: 1, subtasksOnly: 1, hasSubtasks: 1 }, "all");
+    }
+
+    matchesScopeAndSubtasks(row, scope, subtaskMode, hostPath) {
+      if (scope === "thisNote") {
+        if (hostPath && row.path !== hostPath) return false;
+      } else if (scope === "subnotes") {
+        if (!hostPath || row.path === hostPath) return false;
+      }
+      if (subtaskMode === "topLevel") return !row.isSubtask;
+      if (subtaskMode === "subtasksOnly") return !!row.isSubtask;
+      if (subtaskMode === "hasSubtasks") return !!row.hasSubtasks;
+      return true;
+    }
+
+    setupNativeFilterBridge() {
+      const currentScope = this.currentTaskScope();
+      const currentSubtask = this.currentSubtaskMode();
+      const basesRoot = this.rootEl.closest(".bases-view")?.parentElement;
+      const existingFilterBtn = basesRoot?.querySelector(".bases-toolbar-filter-menu :is([role=button], .text-icon-button, button)");
+      const hasNativeFilter = !!(existingFilterBtn?.classList?.contains("has-active-menu") || this.config?.get?.("filters"));
+      this.setupNativeMenuBridge({
+        selector: ".bases-toolbar-filter-menu :is([role=button], .text-icon-button, button)",
+        btnKey: "nativeFilterBtn",
+        handlerKey: "nativeFilterClickHandler",
+        allowKey: "_allowNativeFilterClick",
+        isActive: currentScope !== "all" || currentSubtask !== "all" || hasNativeFilter,
+        buildMenu: (menu, btn) => {
+          const activeScope = this.currentTaskScope();
+          const activeSubtask = this.currentSubtaskMode();
+          const hostPath = this.getHostFilePath();
+
+          const scopeOpts = [
+            ["all", "Source: This note & subtasks (All)", "layers", false],
+            ["thisNote", "Source: This note's checklists only", "file-text", !hostPath],
+            ["subnotes", "Source: Subtask / linked notes only", "git-branch", !hostPath]
+          ];
+          for (const [val, label, icon, disabled] of scopeOpts) {
+            menu.addItem((item) => {
+              item
+                .setTitle(label)
+                .setIcon(icon)
+                .setChecked(activeScope === val)
+                .onClick(() => {
+                  this.scopeOverride = val;
+                  this.config?.set("taskScope", val);
+                  this.setupNativeFilterBridge();
+                  this.render();
+                });
+              if (disabled) item.setDisabled(true);
+            });
+          }
+
+          menu.addSeparator();
+
+          const subtaskOpts = [
+            ["all", "Subtasks: Include subtasks (All)", "list-tree"],
+            ["topLevel", "Subtasks: Top-level checklists only", "list"],
+            ["subtasksOnly", "Subtasks: Nested subtasks only", "corner-down-right"],
+            ["hasSubtasks", "Subtasks: Parent tasks with subtasks", "folder-tree"]
+          ];
+          for (const [val, label, icon] of subtaskOpts) {
+            menu.addItem((item) =>
+              item
+                .setTitle(label)
+                .setIcon(icon)
+                .setChecked(activeSubtask === val)
+                .onClick(() => {
+                  this.subtaskOverride = val;
+                  this.config?.set("subtaskMode", val);
+                  this.setupNativeFilterBridge();
+                  this.render();
+                })
+            );
+          }
+
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("Filter notes by property (Bases)...")
+              .setIcon("sliders-horizontal")
+              .onClick(() => this.triggerNativeToolbarButton(btn, "_allowNativeFilterClick"))
+          );
+        }
+      });
+    }
+
     setupNativeSearchBridge() {
       const basesRoot = this.rootEl.closest(".bases-view")?.parentElement;
       const btn = basesRoot?.querySelector(".bases-toolbar-search :is([role=button], .text-icon-button)");
@@ -2308,7 +2450,11 @@ function getPluginClass(app) {
 
     onDataUpdated() {
       this.statusOverride = null;
+      this.scopeOverride = null;
+      this.subtaskOverride = null;
       this.groupOverride = null;
+      this.sortOverride = null;
+      this.sortDescOverride = null;
       this.scheduleReload(this.hasLoadedOnce ? 40 : 0);
     }
 
@@ -2409,6 +2555,9 @@ function getPluginClass(app) {
       const showQuickBar = this.getFlag("showQuickBar", this.plugin.settings.defaultShowQuickBar);
       const configuredStatus = this.getOpt("status", { open: 1, done: 1, today: 1, week: 1, overdue: 1, all: 1 }, "open");
       const activeStatus = this.statusOverride ?? configuredStatus;
+      const taskScope = this.currentTaskScope();
+      const subtaskMode = this.currentSubtaskMode();
+      const hostPath = this.getHostFilePath();
       const taskGroupBy = this.currentTaskGroupBy();
       const sortKey = this.currentTaskSort();
       const sortDesc = this.currentTaskSortDesc();
@@ -2426,7 +2575,9 @@ function getPluginClass(app) {
 
       const baseProps = this.getActiveBaseProperties(cols.note);
       const tokens = this.searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
-      const queryMatchedAll = this.allRows.filter((r) => matchesQuery(r, tokens));
+      const scopedAllRows = this.allRows.filter((r) => this.matchesScopeAndSubtasks(r, taskScope, subtaskMode, hostPath));
+      const scopedNotePaths = new Set(scopedAllRows.map((r) => r.path));
+      const queryMatchedAll = scopedAllRows.filter((r) => matchesQuery(r, tokens));
 
       const statusCounts = {
         all: queryMatchedAll.length,
@@ -2501,8 +2652,11 @@ function getPluginClass(app) {
 
       // Aggregate per-note task progress across all tasks in each note (independent of Open/Today filter)
       const noteInfosByPath = new Map();
-      if (taskGroupBy === "note") {
-        for (const r of this.byId.values()) {
+      const scopedUniqueRows = [];
+      for (const r of this.byId.values()) {
+        if (!this.matchesScopeAndSubtasks(r, taskScope, subtaskMode, hostPath)) continue;
+        scopedUniqueRows.push(r);
+        if (taskGroupBy === "note") {
           let list = noteInfosByPath.get(r.path);
           if (!list) {
             list = [];
@@ -2522,7 +2676,7 @@ function getPluginClass(app) {
       let tableHasOverdue = false;
       let tableHasNextDue = false;
       if (taskGroupBy === "note") {
-        for (const r of this.byId.values()) {
+        for (const r of scopedUniqueRows) {
           if (!matchesStatusFilter(r, activeStatus, today) || !matchesQuery(r, tokens)) continue;
           const p = getNoteProgress(r.path);
           if (p.overdue > 0) tableHasOverdue = true;
@@ -2535,7 +2689,10 @@ function getPluginClass(app) {
       for (let bIdx = 0; bIdx < this.baseBuckets.length; bIdx++) {
         const bucket = this.baseBuckets[bIdx];
         const filteredBucket = bucket.rows.filter(
-          (r) => matchesStatusFilter(r, activeStatus, today) && matchesQuery(r, tokens)
+          (r) =>
+            this.matchesScopeAndSubtasks(r, taskScope, subtaskMode, hostPath) &&
+            matchesStatusFilter(r, activeStatus, today) &&
+            matchesQuery(r, tokens)
         );
         if (!filteredBucket.length && hasNativeGrouping) continue;
 
@@ -2653,7 +2810,7 @@ function getPluginClass(app) {
       // Update count in quickbar if present
       const countEl = frag.querySelector(".btr-native-meta-count");
       if (countEl) {
-        countEl.setText(`${totalMatched} ${totalMatched === 1 ? "task" : "tasks"} \xB7 ${this.trackedPaths.size} ${this.trackedPaths.size === 1 ? "note" : "notes"}`);
+        countEl.setText(`${totalMatched} ${totalMatched === 1 ? "task" : "tasks"} \xB7 ${scopedNotePaths.size} ${scopedNotePaths.size === 1 ? "note" : "notes"}`);
       }
 
       this.rootEl.replaceChildren(frag);
@@ -2661,6 +2818,7 @@ function getPluginClass(app) {
       this.setupNativeSearchBridge();
       this.setupNativeGroupBridge();
       this.setupNativeSortBridge();
+      this.setupNativeFilterBridge();
 
       if (searchInputActive) {
         const input = this.rootEl.querySelector(".btr-native-search");
@@ -3879,7 +4037,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.15",
+        version: "1.0.16",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
