@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.8
+version: 1.0.9
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -146,19 +146,6 @@ const MODULE_CSS = `
   align-items: center;
   gap: var(--size-4-2);
   margin-inline-start: auto;
-}
-
-.btr-native-group-select {
-  box-sizing: border-box;
-  height: 26px;
-  min-height: 26px;
-  max-height: 26px;
-  padding: 0 24px 0 8px;
-  margin: 0;
-  font-family: var(--font-interface);
-  font-size: var(--font-ui-smaller);
-  line-height: 24px;
-  border-radius: var(--input-radius, var(--radius-s));
 }
 
 .btr-native-search-wrap {
@@ -1717,6 +1704,9 @@ function getPluginClass(app) {
       this.searchOpen = false;
       this.nativeSearchBtn = null;
       this.nativeSearchClickHandler = null;
+      this.nativeGroupBtn = null;
+      this.nativeGroupClickHandler = null;
+      this._allowNativeGroupClick = false;
       this.statusOverride = null;
       this.groupOverride = null;
       this.hasLoadedOnce = false;
@@ -1753,6 +1743,7 @@ function getPluginClass(app) {
         });
       }
       this.setupNativeSearchBridge();
+      this.setupNativeGroupBridge();
       if (this.data) {
         this.scheduleReload(0);
       }
@@ -1766,11 +1757,104 @@ function getPluginClass(app) {
       }
       this.nativeSearchBtn = null;
       this.nativeSearchClickHandler = null;
+      if (this.nativeGroupBtn && this.nativeGroupClickHandler) {
+        this.nativeGroupBtn.removeEventListener("click", this.nativeGroupClickHandler, true);
+        this.nativeGroupBtn.classList.remove("is-active");
+      }
+      this.nativeGroupBtn = null;
+      this.nativeGroupClickHandler = null;
       if (this.reloadTimer !== null) {
         window.clearTimeout(this.reloadTimer);
         this.reloadTimer = null;
       }
       this.rootEl.empty();
+    }
+
+    currentTaskGroupBy() {
+      const validGroups = { none: 1, note: 1, heading: 1, tag: 1, dueBucket: 1, priority: 1, status: 1 };
+      const legacyGroup = this.getOpt("group", { none: 1, note: 1, heading: 1, tag: 1, date: 1 }, "none");
+      const mappedLegacy = legacyGroup === "date" ? "dueBucket" : legacyGroup;
+      const configuredGroup = this.getOpt("taskGroupBy", validGroups, mappedLegacy);
+      return this.groupOverride ?? configuredGroup;
+    }
+
+    setupNativeGroupBridge() {
+      const basesRoot = this.rootEl.closest(".bases-view")?.parentElement;
+      const btn = basesRoot?.querySelector(".bases-toolbar-group-menu :is([role=button], .text-icon-button, button)");
+      const hasNativeGroup = this.baseBuckets.length > 1 || (this.baseBuckets.length === 1 && this.baseBuckets[0].hasKey);
+      const isActive = this.currentTaskGroupBy() !== "none" || hasNativeGroup;
+
+      if (!btn || this.nativeGroupBtn === btn) {
+        if (this.nativeGroupBtn) {
+          this.nativeGroupBtn.classList.toggle("is-active", isActive);
+        }
+        return;
+      }
+
+      if (this.nativeGroupBtn && this.nativeGroupClickHandler) {
+        this.nativeGroupBtn.removeEventListener("click", this.nativeGroupClickHandler, true);
+      }
+
+      const handler = (ev) => {
+        if (this._allowNativeGroupClick) return;
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+
+        const currentGroup = this.currentTaskGroupBy();
+        const menu = new Menu();
+
+        const groupOpts = [
+          ["none", "No task groups", "list"],
+          ["note", "Group tasks by: Note", "file-text"],
+          ["heading", "Group tasks by: Heading", "heading"],
+          ["tag", "Group tasks by: Tag", "tag"],
+          ["dueBucket", "Group tasks by: Due bucket", "calendar"],
+          ["priority", "Group tasks by: Priority", "flag"],
+          ["status", "Group tasks by: Status", "check-circle"]
+        ];
+
+        for (const [val, label, icon] of groupOpts) {
+          menu.addItem((item) =>
+            item
+              .setTitle(label)
+              .setIcon(icon)
+              .setChecked(currentGroup === val)
+              .onClick(() => {
+                this.groupOverride = val;
+                this.config?.set("taskGroupBy", val);
+                this.setupNativeGroupBridge();
+                this.render();
+              })
+          );
+        }
+
+        menu.addSeparator();
+        menu.addItem((item) =>
+          item
+            .setTitle("Group notes by property (Bases)...")
+            .setIcon("sliders-horizontal")
+            .onClick(() => {
+              this._allowNativeGroupClick = true;
+              try {
+                btn.click();
+              } finally {
+                this._allowNativeGroupClick = false;
+              }
+            })
+        );
+
+        const rect = btn.getBoundingClientRect();
+        if (rect.width > 0 || rect.height > 0) {
+          menu.showAtPosition({ x: rect.left, y: rect.bottom + 4 });
+        } else {
+          menu.showAtMouseEvent(ev);
+        }
+      };
+
+      btn.addEventListener("click", handler, true);
+      this.nativeGroupBtn = btn;
+      this.nativeGroupClickHandler = handler;
+      btn.classList.toggle("is-active", isActive);
     }
 
     setupNativeSearchBridge() {
@@ -1910,11 +1994,7 @@ function getPluginClass(app) {
       const showQuickBar = this.getFlag("showQuickBar", this.plugin.settings.defaultShowQuickBar);
       const configuredStatus = this.getOpt("status", { open: 1, done: 1, today: 1, week: 1, overdue: 1, all: 1 }, "open");
       const activeStatus = this.statusOverride ?? configuredStatus;
-      const validGroups = { none: 1, note: 1, heading: 1, tag: 1, dueBucket: 1, priority: 1, status: 1 };
-      const legacyGroup = this.getOpt("group", { none: 1, note: 1, heading: 1, tag: 1, date: 1 }, "none");
-      const mappedLegacy = legacyGroup === "date" ? "dueBucket" : legacyGroup;
-      const configuredGroup = this.getOpt("taskGroupBy", validGroups, mappedLegacy);
-      const taskGroupBy = this.groupOverride ?? configuredGroup;
+      const taskGroupBy = this.currentTaskGroupBy();
       const sortKey = this.getOpt("taskSort", { due: 1, scheduled: 1, priority: 1, text: 1, note: 1, heading: 1, file: 1 }, this.getOpt("rowSort", null, "due"));
       const sortDesc = this.getFlag("taskSortDesc", this.getFlag("descending", false));
       const useMarkdown = this.getFlag("renderMarkdown", this.plugin.settings.renderMarkdown);
@@ -1948,7 +2028,7 @@ function getPluginClass(app) {
       const frag = createFragment();
 
       if (showQuickBar || this.searchOpen || this.searchQuery) {
-        this.renderQuickBar(frag, activeStatus, statusCounts, taskGroupBy, showQuickBar);
+        this.renderQuickBar(frag, activeStatus, statusCounts, showQuickBar);
       }
 
       if (this.selected.size > 0) {
@@ -2071,6 +2151,7 @@ function getPluginClass(app) {
       this.rootEl.replaceChildren(frag);
       this.syncSelectAllCheckbox();
       this.setupNativeSearchBridge();
+      this.setupNativeGroupBridge();
 
       if (searchInputActive) {
         const input = this.rootEl.querySelector(".btr-native-search");
@@ -2082,7 +2163,7 @@ function getPluginClass(app) {
       }
     }
 
-    renderQuickBar(parent, activeStatus, counts, taskGroupBy, showFullBar = true) {
+    renderQuickBar(parent, activeStatus, counts, showFullBar = true) {
       const bar = parent.createDiv({ cls: "btr-native-quickbar" });
       if (showFullBar) {
         const pills = bar.createDiv({ cls: "btr-native-pills" });
@@ -2113,30 +2194,6 @@ function getPluginClass(app) {
       }
 
       const right = bar.createDiv({ cls: "btr-native-quickbar-right" });
-      if (showFullBar) {
-        const groupSelect = right.createEl("select", {
-          cls: "dropdown btr-native-group-select",
-          attr: { "aria-label": "Group tasks by" }
-        });
-        for (const [val, label] of [
-          ["none", "Group: None"],
-          ["note", "Group: Note"],
-          ["heading", "Group: Heading"],
-          ["tag", "Group: Tag"],
-          ["dueBucket", "Group: Due bucket"],
-          ["priority", "Group: Priority"],
-          ["status", "Group: Status"]
-        ]) {
-          groupSelect.createEl("option", { value: val, text: label });
-        }
-        groupSelect.value = taskGroupBy;
-        groupSelect.addEventListener("change", () => {
-          this.groupOverride = groupSelect.value;
-          this.config?.set("taskGroupBy", groupSelect.value);
-          this.render();
-        });
-      }
-
       const searchWrap = right.createDiv({ cls: "btr-native-search-wrap" });
       const input = searchWrap.createEl("input", {
         type: "search",
@@ -3404,7 +3461,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.8",
+        version: "1.0.9",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
