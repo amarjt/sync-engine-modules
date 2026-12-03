@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.0
+version: 1.0.1
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -72,10 +72,10 @@ function normalizeSettings(raw) {
 const MODULE_CSS = `
 /* Bases Task Rows (Sync Engine Module) — Native Obsidian Bases Styling */
 .btr-native-view {
-  display: flex;
-  flex-direction: column;
+  display: block;
+  width: 100%;
   height: 100%;
-  overflow: hidden;
+  overflow: auto;
   font-size: var(--font-ui-small);
 }
 
@@ -88,7 +88,6 @@ const MODULE_CSS = `
   padding: var(--size-4-1) var(--size-4-3);
   border-bottom: var(--border-width) solid var(--background-modifier-border);
   background: var(--background-primary);
-  flex-shrink: 0;
 }
 
 .btr-native-pills {
@@ -211,9 +210,8 @@ const MODULE_CSS = `
 }
 
 .btr-native-scroll {
-  flex: 1 1 auto;
-  overflow: auto;
-  min-height: 0;
+  width: 100%;
+  overflow-x: auto;
 }
 
 .btr-native-table {
@@ -1606,7 +1604,7 @@ function getPluginClass(app) {
       const scrollEl = frag.createDiv({ cls: "btr-native-scroll" });
       if (this.selected.size > 0) scrollEl.addClass("btr-native-has-selection");
 
-      const table = scrollEl.createEl("table", { cls: "bases-table btr-native-table" });
+      const table = scrollEl.createEl("table", { cls: "btr-native-table" });
       const theadRow = table.createEl("thead").createEl("tr");
 
       const selectTh = theadRow.createEl("th", { cls: "btr-native-col-select" });
@@ -1818,7 +1816,6 @@ function getPluginClass(app) {
       const isSelected = this.selected.has(row.id);
       const tr = tbody.createEl("tr", {
         cls: [
-          "bases-tr",
           "btr-native-row",
           info.done ? "is-done" : "",
           info.cancelled ? "is-cancelled" : "",
@@ -1828,7 +1825,7 @@ function getPluginClass(app) {
       tr.dataset.id = row.id;
 
       // Select checkbox
-      const selectTd = tr.createEl("td", { cls: "bases-td btr-native-col-select" });
+      const selectTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-select" });
       const selectCb = selectTd.createEl("input", {
         type: "checkbox",
         cls: "btr-native-select",
@@ -1837,7 +1834,7 @@ function getPluginClass(app) {
       selectCb.checked = isSelected;
 
       // Done checkbox
-      const doneTd = tr.createEl("td", { cls: "bases-td btr-native-col-done" });
+      const doneTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-done" });
       const doneCb = doneTd.createEl("input", {
         type: "checkbox",
         cls: "task-list-item-checkbox",
@@ -1846,7 +1843,7 @@ function getPluginClass(app) {
       doneCb.checked = info.done;
 
       // Task description
-      const taskTd = tr.createEl("td", { cls: "bases-td btr-native-col-task" });
+      const taskTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-task" });
       const taskWrap = taskTd.createDiv({ cls: "btr-native-task-wrap" });
       const mdEl = taskWrap.createDiv({ cls: "btr-native-task-md" });
       const displayText = info.text || "(empty task)";
@@ -1876,7 +1873,7 @@ function getPluginClass(app) {
       // Priority
       if (cols.priority) {
         const prioTd = tr.createEl("td", {
-          cls: "bases-td btr-native-col-priority btr-native-editable",
+          cls: "btr-native-cell btr-native-col-priority btr-native-editable",
           attr: { "aria-label": "Edit priority" }
         });
         if (info.priority !== 2) {
@@ -1892,7 +1889,7 @@ function getPluginClass(app) {
       }
       // Tags
       if (cols.tags) {
-        const tagsTd = tr.createEl("td", { cls: "bases-td btr-native-col-tags" });
+        const tagsTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-tags" });
         if (info.tags.length) {
           const wrap = tagsTd.createDiv({ cls: "btr-native-tags-list" });
           for (const tag of info.tags) {
@@ -1903,11 +1900,11 @@ function getPluginClass(app) {
       }
       // Recurrence
       if (cols.recurrence) {
-        tr.createEl("td", { cls: "bases-td btr-native-col-recurrence", text: info.recurrence || "" });
+        tr.createEl("td", { cls: "btr-native-cell btr-native-col-recurrence", text: info.recurrence || "" });
       }
       // Note
       if (cols.note) {
-        const noteTd = tr.createEl("td", { cls: "bases-td btr-native-col-note" });
+        const noteTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-note" });
         noteTd.createEl("a", {
           cls: "internal-link btr-native-note-link",
           text: row.note,
@@ -1916,11 +1913,11 @@ function getPluginClass(app) {
       }
       // Heading
       if (cols.heading) {
-        tr.createEl("td", { cls: "bases-td btr-native-col-heading", text: row.heading });
+        tr.createEl("td", { cls: "btr-native-cell btr-native-col-heading", text: row.heading });
       }
       // Native Bases Properties from `order`
       for (const propId of baseProps) {
-        const propTd = tr.createEl("td", { cls: "bases-td btr-native-col-prop" });
+        const propTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-prop" });
         try {
           const val = row.entry?.getValue?.(propId);
           if (val !== undefined && val !== null) {
@@ -1937,7 +1934,7 @@ function getPluginClass(app) {
 
     renderDateCell(tr, row, field, value, today) {
       const td = tr.createEl("td", {
-        cls: "bases-td btr-native-col-date btr-native-editable",
+        cls: "btr-native-cell btr-native-col-date btr-native-editable",
         attr: { "aria-label": `Edit ${field} date` }
       });
       td.dataset.dateField = field;
@@ -2423,7 +2420,7 @@ function getPluginClass(app) {
 
       const frag = createFragment();
       const scrollEl = frag.createDiv({ cls: "btr-native-scroll" });
-      const table = scrollEl.createEl("table", { cls: "bases-table btr-native-table btp-native-table" });
+      const table = scrollEl.createEl("table", { cls: "btr-native-table btp-native-table" });
       const theadRow = table.createEl("thead").createEl("tr");
 
       for (const [label, cls] of [
@@ -2490,38 +2487,38 @@ function getPluginClass(app) {
         for (const item of items) {
           renderedNotes++;
           const g = item.progress;
-          const tr = tbody.createEl("tr", { cls: "bases-tr btr-native-row btp-native-row" });
+          const tr = tbody.createEl("tr", { cls: "btr-native-row btp-native-row" });
           tr.dataset.path = item.file.path;
 
-          const noteTd = tr.createEl("td", { cls: "bases-td btr-native-col-note" });
+          const noteTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-note" });
           noteTd.createEl("a", { cls: "internal-link", text: item.file.basename, href: item.file.path });
 
-          tr.createEl("td", { cls: "bases-td btp-native-num", text: String(g.open) });
-          tr.createEl("td", { cls: "bases-td btp-native-num", text: String(g.done) });
-          tr.createEl("td", { cls: "bases-td btp-native-num", text: String(g.total) });
+          tr.createEl("td", { cls: "btr-native-cell btp-native-num", text: String(g.open) });
+          tr.createEl("td", { cls: "btr-native-cell btp-native-num", text: String(g.done) });
+          tr.createEl("td", { cls: "btr-native-cell btp-native-num", text: String(g.total) });
 
-          const progTd = tr.createEl("td", { cls: "bases-td" });
+          const progTd = tr.createEl("td", { cls: "btr-native-cell" });
           if (g.percent !== null) {
             const wrap = progTd.createDiv({ cls: "btp-native-progress-wrap" });
             wrap.createEl("progress", { cls: "btp-native-bar", attr: { max: "100", value: String(g.percent) } });
             wrap.createSpan({ cls: "btp-native-pct", text: `${g.percent}%` });
           }
 
-          const dueTd = tr.createEl("td", { cls: "bases-td btr-native-col-date" });
+          const dueTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-date" });
           if (g.nextDue) {
             const cls = g.nextDue < today ? "is-overdue" : g.nextDue === today ? "is-today" : "";
             dueTd.createSpan({ cls: `btr-native-date-pill ${cls}`.trim(), text: g.nextDue });
           }
 
-          const overTd = tr.createEl("td", { cls: "bases-td btp-native-num", text: String(g.overdue) });
+          const overTd = tr.createEl("td", { cls: "btr-native-cell btp-native-num", text: String(g.overdue) });
           if (g.overdue > 0) overTd.addClass("is-overdue");
 
           if (hasTagFilter) {
-            tr.createEl("td", { cls: "bases-td btp-native-next", text: g.nextTask || "" });
+            tr.createEl("td", { cls: "btr-native-cell btp-native-next", text: g.nextTask || "" });
           }
 
           for (const propId of baseProps) {
-            const propTd = tr.createEl("td", { cls: "bases-td btr-native-col-prop" });
+            const propTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-prop" });
             try {
               const val = item.entry?.getValue?.(propId);
               if (val !== undefined && val !== null) {
@@ -2918,7 +2915,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.0",
+        version: "1.0.1",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
