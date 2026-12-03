@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/build-catalog.js",
     "build": "node scripts/build-catalog.js",
+    "serve": "node scripts/local-source.js",
     "test": "node -c modules/drive-attachments.js && node -c modules/workflow-manager.js && node -c modules/bases-visuals.js && node -c modules/bases-task-rows.js"
   },
   "keywords": [
