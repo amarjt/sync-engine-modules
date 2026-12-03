@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.4
+version: 1.0.8
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -104,12 +104,13 @@ const MODULE_CSS = `
   box-sizing: border-box;
   height: 26px;
   min-height: 26px;
-  padding: 0 10px;
+  padding: 0 9px;
   margin: 0;
-  border-radius: var(--radius-l, 999px);
+  border-radius: var(--clickable-icon-radius, var(--radius-s));
   border: var(--border-width) solid transparent;
   background: transparent;
   color: var(--text-muted);
+  font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium);
   line-height: 1;
@@ -123,7 +124,7 @@ const MODULE_CSS = `
 }
 
 .btr-native-pill.is-active {
-  background: var(--background-modifier-active-hover, var(--background-secondary));
+  background: var(--background-modifier-hover);
   border-color: var(--background-modifier-border);
   color: var(--text-normal);
   font-weight: var(--font-semibold);
@@ -154,6 +155,7 @@ const MODULE_CSS = `
   max-height: 26px;
   padding: 0 24px 0 8px;
   margin: 0;
+  font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
   line-height: 24px;
   border-radius: var(--input-radius, var(--radius-s));
@@ -177,10 +179,21 @@ const MODULE_CSS = `
   max-width: 220px;
   padding: 0 24px 0 9px;
   margin: 0;
+  font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
   line-height: 24px;
+  color: var(--text-normal);
+  background: var(--background-modifier-form-field);
+  border: var(--border-width) solid var(--background-modifier-border);
   border-radius: var(--input-radius, var(--radius-s));
   background-image: none;
+  box-shadow: none;
+}
+
+.btr-native-view input.btr-native-search:focus {
+  border-color: var(--background-modifier-border-focus);
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+  outline: none;
 }
 
 .btr-native-view input.btr-native-search::-webkit-search-cancel-button {
@@ -241,9 +254,14 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 2px 10px;
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 10px;
+  font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
+  border-radius: var(--button-radius, var(--radius-s));
+  --icon-size: 13px;
 }
 
 .btr-native-scroll {
@@ -312,8 +330,32 @@ const MODULE_CSS = `
   color: var(--text-normal);
 }
 
-.btr-native-col-select,
-.btr-native-col-done,
+.btr-native-col-select {
+  width: 26px;
+  min-width: 26px;
+  padding-inline: 5px;
+  text-align: center;
+  white-space: nowrap;
+  border-inline-end: var(--border-width) solid var(--background-modifier-border);
+  background: color-mix(in srgb, var(--background-secondary) 45%, transparent);
+}
+
+.btr-native-col-done {
+  width: 32px;
+  min-width: 32px;
+  padding-inline: 10px 4px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.btr-native-done-hdr {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+  --icon-size: 13px;
+}
+
 .btr-native-col-actions {
   width: 28px;
   padding-inline: 6px;
@@ -321,21 +363,74 @@ const MODULE_CSS = `
   white-space: nowrap;
 }
 
+.btr-native-view input.btr-native-select,
+.btr-native-view input.btr-native-select-all {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  width: 12px;
+  height: 12px;
+  min-width: 12px;
+  min-height: 12px;
+  margin: 0;
+  padding: 0;
+  border-radius: 3px;
+  border: 1.5px dashed var(--text-faint);
+  background: transparent;
+  cursor: pointer;
+  transition: opacity 80ms ease, background-color 80ms ease, border-color 80ms ease;
+}
+
 .btr-native-col-select input.btr-native-select {
   opacity: 0;
-  transition: opacity 80ms ease;
-  cursor: pointer;
 }
 
 .btr-native-row:hover .btr-native-col-select input.btr-native-select,
 .btr-native-row.is-selected .btr-native-col-select input.btr-native-select,
 .btr-native-has-selection .btr-native-col-select input.btr-native-select,
-.btr-native-select-all:checked {
+.btr-native-view input.btr-native-select-all:checked,
+.btr-native-table thead:hover input.btr-native-select-all {
   opacity: 1;
 }
 
-.btr-native-row .task-list-item-checkbox {
+.btr-native-view input.btr-native-select-all {
+  opacity: 0.55;
+}
+
+.btr-native-view input.btr-native-select:hover,
+.btr-native-view input.btr-native-select-all:hover {
+  border-style: solid;
+  border-color: var(--interactive-accent);
+}
+
+.btr-native-view input.btr-native-select:checked,
+.btr-native-view input.btr-native-select-all:checked {
+  border-style: solid;
+  border-color: var(--interactive-accent);
+  background: var(--interactive-accent);
+}
+
+.btr-native-view input.btr-native-select:checked::after,
+.btr-native-view input.btr-native-select-all:checked::after {
+  content: "";
+  position: absolute;
+  left: 3px;
+  top: 0.5px;
+  width: 3.5px;
+  height: 6.5px;
+  border: solid var(--text-on-accent, #fff);
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+
+.btr-native-col-done input.task-list-item-checkbox {
+  width: 17px;
+  height: 17px;
   margin: 0;
+  border-radius: 50%;
+  vertical-align: middle;
   cursor: pointer;
 }
 
@@ -376,10 +471,25 @@ const MODULE_CSS = `
 }
 
 .btr-native-task-edit-input {
+  box-sizing: border-box;
   width: 100%;
   min-width: 180px;
   height: 26px;
+  min-height: 26px;
+  padding: 0 8px;
+  margin: 0;
+  font-family: var(--font-interface);
   font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  background: var(--background-modifier-form-field);
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-radius: var(--input-radius, var(--radius-s));
+}
+
+.btr-native-task-edit-input:focus {
+  border-color: var(--background-modifier-border-focus);
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+  outline: none;
 }
 
 .btr-native-open-btn {
@@ -461,24 +571,54 @@ const MODULE_CSS = `
 .btr-native-date-editor {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
 }
 
-.btr-native-date-input {
-  height: 24px;
+.btr-native-view input.btr-native-date-input {
+  box-sizing: border-box;
+  height: 26px;
+  min-height: 26px;
+  max-height: 26px;
+  padding: 0 6px;
+  margin: 0;
+  font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
-  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+  line-height: 24px;
+  color: var(--text-normal);
+  background: var(--background-modifier-form-field);
+  border: var(--border-width) solid var(--background-modifier-border);
+  border-radius: var(--input-radius, var(--radius-s));
+  box-shadow: none;
+}
+
+.btr-native-view input.btr-native-date-input:focus {
+  border-color: var(--background-modifier-border-focus);
+  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
+  outline: none;
 }
 
 .btr-native-date-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
   padding: 0;
-  border-radius: var(--radius-s);
-  --icon-size: 13px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--icon-color, var(--text-muted));
+  border-radius: var(--clickable-icon-radius, var(--radius-s));
+  --icon-size: 14px;
+}
+
+.btr-native-date-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--icon-color-hover, var(--text-normal));
 }
 
 .btr-native-prio-pill {
@@ -1425,8 +1565,18 @@ function getPluginClass(app) {
     MarkdownRenderer,
     Component,
     setIcon,
+    setTooltip,
     normalizePath
   } = obs;
+
+  const applyObsidianTooltip = (el, text, placement = "top") => {
+    if (!el || !text) return;
+    if (typeof setTooltip === "function") {
+      setTooltip(el, text, { placement });
+    } else {
+      el.setAttribute("aria-label", text);
+    }
+  };
 
   if (!Plugin || !BasesView) {
     throw new Error("Obsidian BasesView API is not available (requires Obsidian 1.10+).");
@@ -1812,12 +1962,16 @@ function getPluginClass(app) {
       const theadRow = table.createEl("thead").createEl("tr");
 
       const selectTh = theadRow.createEl("th", { cls: "btr-native-col-select" });
+      applyObsidianTooltip(selectTh, "Select rows for bulk actions");
       selectTh.createEl("input", {
         type: "checkbox",
         cls: "btr-native-select-all",
         attr: { "aria-label": "Select all visible tasks" }
       });
-      theadRow.createEl("th", { cls: "btr-native-col-done" });
+      const doneTh = theadRow.createEl("th", { cls: "btr-native-col-done" });
+      applyObsidianTooltip(doneTh, "Complete / reopen task");
+      const doneHdrIcon = doneTh.createSpan({ cls: "btr-native-done-hdr" });
+      setIcon(doneHdrIcon, "check-circle");
 
       this.renderSortableHeader(theadRow, "Task", "text", sortKey, sortDesc, "btr-native-col-task");
       if (cols.due) this.renderSortableHeader(theadRow, "Due", "due", sortKey, sortDesc, "btr-native-col-date");
@@ -2005,10 +2159,11 @@ function getPluginClass(app) {
       if (this.searchQuery || !showFullBar) {
         const clr = searchWrap.createEl("button", {
           type: "button",
-          cls: "btr-native-search-clear",
+          cls: "clickable-icon btr-native-search-clear",
           attr: { "aria-label": "Clear search" }
         });
         setIcon(clr, "x");
+        applyObsidianTooltip(clr, "Clear search");
         clr.addEventListener("click", () => {
           this.searchQuery = "";
           if (!showFullBar) this.searchOpen = false;
@@ -2111,9 +2266,10 @@ function getPluginClass(app) {
       const openBtn = taskWrap.createEl("button", {
         type: "button",
         cls: "btr-native-open-btn",
-        attr: { "aria-label": "Open note at task line", title: "Open note at task line" }
+        attr: { "aria-label": "Open note at task line" }
       });
       setIcon(openBtn, "arrow-up-right");
+      applyObsidianTooltip(openBtn, "Open note at task line");
 
       // Due date
       if (cols.due) {
@@ -2450,24 +2606,27 @@ function getPluginClass(app) {
 
       const applyBtn = wrap.createEl("button", {
         type: "button",
-        cls: "btr-native-date-btn",
-        attr: { "aria-label": "Apply date", title: "Apply" }
+        cls: "clickable-icon btr-native-date-btn",
+        attr: { "aria-label": "Apply date" }
       });
       setIcon(applyBtn, "check");
+      applyObsidianTooltip(applyBtn, "Apply");
 
       const todayBtn = wrap.createEl("button", {
         type: "button",
-        cls: "btr-native-date-btn",
-        attr: { "aria-label": "Set to today", title: "Today" }
+        cls: "clickable-icon btr-native-date-btn",
+        attr: { "aria-label": "Set to today" }
       });
       setIcon(todayBtn, "calendar-check");
+      applyObsidianTooltip(todayBtn, "Today");
 
       const clearBtn = wrap.createEl("button", {
         type: "button",
-        cls: "btr-native-date-btn",
-        attr: { "aria-label": "Clear date", title: "Clear" }
+        cls: "clickable-icon btr-native-date-btn",
+        attr: { "aria-label": "Clear date" }
       });
       setIcon(clearBtn, "x");
+      applyObsidianTooltip(clearBtn, "Clear");
 
       let committed = false;
       const doc = wrap.ownerDocument || activeDocument;
@@ -3040,17 +3199,35 @@ function getPluginClass(app) {
     }
 
     async reopenStaleBases() {
+      const isOwnedContainer = (container) =>
+        [...this.rowViews, ...this.progressViews].some((v) => container.contains(v.rootEl));
+
       for (const leaf of this.app.workspace.getLeavesOfType("bases")) {
         const container = leaf.view?.containerEl;
         if (!container) continue;
         const hasOldOrEmpty =
           container.querySelector(".btr-view") !== null ||
-          (container.querySelector(".btr-native-view") !== null &&
-            ![...this.rowViews, ...this.progressViews].some((v) => container.contains(v.rootEl)));
+          (container.querySelector(".btr-native-view") !== null && !isOwnedContainer(container));
         if (!hasOldOrEmpty) continue;
         const state = leaf.getViewState();
         await leaf.setViewState({ type: "empty" });
         await leaf.setViewState(state);
+      }
+
+      for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+        const container = leaf.view?.containerEl;
+        if (!container) continue;
+        const hasStaleEmbed =
+          container.querySelector(".btr-view") !== null ||
+          (container.querySelector(".btr-native-view") !== null && !isOwnedContainer(container));
+        if (!hasStaleEmbed) continue;
+        if (typeof leaf.rebuildView === "function") {
+          await leaf.rebuildView();
+        } else {
+          const state = leaf.getViewState();
+          await leaf.setViewState({ type: "empty" });
+          await leaf.setViewState(state);
+        }
       }
     }
 
@@ -3227,7 +3404,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.4",
+        version: "1.0.8",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
