@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.9
+version: 1.0.10
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -699,6 +699,16 @@ const MODULE_CSS = `
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-normal);
   color: var(--text-muted);
+}
+
+.btr-native-group-link {
+  color: var(--link-color, var(--text-accent));
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btr-native-group-link:hover {
+  text-decoration: underline;
 }
 
 .btr-native-base-group-row {
@@ -2104,7 +2114,17 @@ function getPluginClass(app) {
           const baseGrpTd = baseGrpTr.createEl("td", { attr: { colspan: String(totalCols) } });
           const chev = baseGrpTd.createSpan({ cls: "btr-native-group-chevron" });
           setIcon(chev, baseCollapsed ? "chevron-right" : "chevron-down");
-          baseGrpTd.createSpan({ text: bucket.label || "Empty" });
+          const labelSpan = baseGrpTd.createSpan();
+          if (bucket.hasKey && bucket.keyVal && typeof bucket.keyVal.renderTo === "function") {
+            try {
+              bucket.keyVal.renderTo(labelSpan, this.app.renderContext ?? { hoverPopover: null });
+            } catch (_) {
+              labelSpan.setText(bucket.label || "Empty");
+            }
+          }
+          if (!labelSpan.hasChildNodes() && !labelSpan.textContent) {
+            labelSpan.setText(bucket.label || "Empty");
+          }
           baseGrpTd.createSpan({ cls: "btr-native-group-badge", text: String(sortedBucket.length) });
         }
 
@@ -2120,7 +2140,25 @@ function getPluginClass(app) {
             const grpTd = grpTr.createEl("td", { attr: { colspan: String(totalCols) } });
             const chev = grpTd.createSpan({ cls: "btr-native-group-chevron" });
             setIcon(chev, taskCollapsed ? "chevron-right" : "chevron-down");
-            grpTd.createSpan({ text: tGroup.label });
+            const firstRow = tGroup.rows[0];
+            if (taskGroupBy === "note" && firstRow?.path) {
+              const link = grpTd.createEl("a", {
+                cls: "internal-link btr-native-group-link",
+                text: tGroup.label,
+                href: firstRow.path
+              });
+              link.setAttribute("data-href", firstRow.path);
+            } else if (taskGroupBy === "heading" && firstRow?.path) {
+              const link = grpTd.createEl("a", {
+                cls: "internal-link btr-native-group-link",
+                text: firstRow.note,
+                href: firstRow.path
+              });
+              link.setAttribute("data-href", firstRow.path);
+              grpTd.createSpan({ text: firstRow.heading ? ` \u203A ${firstRow.heading}` : " (No heading)" });
+            } else {
+              grpTd.createSpan({ text: tGroup.label });
+            }
             grpTd.createSpan({ cls: "btr-native-group-badge", text: String(tGroup.rows.length) });
           }
           if (taskCollapsed) continue;
@@ -2469,6 +2507,22 @@ function getPluginClass(app) {
     handleClick(ev) {
       const target = ev.target;
       if (!target) return;
+
+      // Clickable internal link inside a group header (opens note instead of toggling collapse)
+      const grpLink = target.closest?.("tr[data-group-toggle] a.internal-link");
+      if (grpLink) {
+        ev.preventDefault();
+        const href = grpLink.getAttribute("data-href") || grpLink.getAttribute("href");
+        if (href) {
+          const file = this.app.vault.getFileByPath(href);
+          if (file) {
+            this.app.workspace.getLeaf(Keymap?.isModEvent?.(ev) ?? false).openFile(file);
+          } else {
+            this.app.workspace.openLinkText(href, "", Keymap?.isModEvent?.(ev) ?? false);
+          }
+        }
+        return;
+      }
 
       // Collapsible group header toggle
       const grpRow = target.closest?.("tr[data-group-toggle]");
@@ -3461,7 +3515,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.9",
+        version: "1.0.10",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
