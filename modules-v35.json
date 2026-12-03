@@ -1,0 +1,70 @@
+{
+  "modules": [
+    {
+      "id": "bases-task-rows",
+      "name": "Bases Task Rows",
+      "version": "1.0.0",
+      "description": "Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.",
+      "icon": "list-checks",
+      "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/bases-task-rows.js",
+      "minPluginVersion": "3.3.0",
+      "integrity": "ba85a6b0ddaa7e265d820c4cdddce8c0ffb33a580c7e143fc496f9c2816a3cb9",
+      "readme": "https://github.com/amarjt/sync-engine-modules"
+    },
+    {
+      "id": "bases-visuals",
+      "name": "Bases Visuals & Pagination",
+      "version": "1.2.2",
+      "description": "Enhances Obsidian Bases with community Bases Visuals integration, universal View Tabs for standalone & embedded bases, right-tools collapse toggle, and interactive record pagination.",
+      "icon": "layout-grid",
+      "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/bases-visuals.js",
+      "minPluginVersion": "3.3.0",
+      "integrity": "222aa4b308c7e317571ebab4d76d00b09ef26f78e749f4b166063983e1fa2a70",
+      "readme": "https://github.com/amarjt/sync-engine-modules"
+    },
+    {
+      "id": "canvas-bases",
+      "name": "Canvas Bases",
+      "version": "0.1.13",
+      "description": "Canvas-style layouts and JSON Canvas materialization for Bases with Kanban TaskNotes cards, Hand/Pan tools, zone drag-out return, and Pomodoro slot rebalancing.",
+      "icon": "layout-dashboard",
+      "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/canvas-bases.js",
+      "minPluginVersion": "3.3.0",
+      "integrity": "f12ff8f229cc42b2ca2c0bec8bd92243a843bd6cbc7db86ee7e169f0ac071a56",
+      "readme": "https://github.com/amarjt/sync-engine-modules"
+    },
+    {
+      "id": "drive-attachments",
+      "name": "Drive Attachments",
+      "version": "1.0.0",
+      "description": "Auto-upload pasted and dropped attachments to Google Drive with inline previews and durable URLs.",
+      "icon": "paperclip",
+      "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/drive-attachments.js",
+      "minPluginVersion": "3.3.0",
+      "integrity": "71f6081297db170be38225ecb469d21bf15341d65f28965a7b0ccb138b7e94ce",
+      "readme": "https://sync.consensia.cc/"
+    },
+    {
+      "id": "tabsdown",
+      "name": "Tabsdown (Patched)",
+      "version": "1.6.3",
+      "description": "Accessible tabbed blocks for Markdown with keystroke isolation, scoped observers, zero layout thrashing, Tab-Panels visual styling, and Command Palette insertion commands.",
+      "icon": "panel-top",
+      "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/tabsdown.js",
+      "minPluginVersion": "3.3.0",
+      "integrity": "c76267edd8efea4225454f9b49c7e301589f7db2f8b802effcd8e6c1cd28ff5e"
+    },
+    {
+      "id": "workflow-manager",
+      "name": "Workflow & Plugin Manager",
+      "version": "1.2.3",
+      "description": "Control Obsidian plugins and Sync Engine modules by workflow profiles, sync layouts with workspaces, optimize boot times, and convert plugins to modules.",
+      "icon": "layout-grid",
+      "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/workflow-manager.js",
+      "minPluginVersion": "3.3.0",
+      "integrity": "4e5164838224d010197768fbfb6bda1e90bae1da003b79b091d4758965a7a4ab",
+      "readme": "https://github.com/amarjt/sync-engine-modules"
+    }
+  ],
+  "signature": "hntGBpMTMJOZVd8sGxYJoS6M58Cvv2VgSYMNPYZfCUwIaxhef34i6P7+/NUAa2G8t3VEQpn/SO/dAMUpsJgexQ=="
+}
