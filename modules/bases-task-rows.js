@@ -1,0 +1,3007 @@
+/*!
+name: Bases Task Rows
+icon: list-checks
+description: Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
+version: 1.0.0
+readme: https://github.com/amarjt/sync-engine-modules
+*/
+
+function resolveObsidianApi(app) {
+  if (typeof window !== "undefined") {
+    if (typeof window.__obsidian_require__ === "function") {
+      try {
+        const obs = window.__obsidian_require__("obsidian");
+        if (obs?.Plugin) return obs;
+      } catch (_) {}
+    }
+    if (typeof window.require === "function") {
+      try {
+        const obs = window.require("obsidian");
+        if (obs?.Plugin) {
+          window.__obsidian_require__ = window.require;
+          return obs;
+        }
+      } catch (_) {}
+    }
+    if (typeof window.syncEngineRequire === "function") {
+      try {
+        const obs = window.syncEngineRequire("obsidian");
+        if (obs?.Plugin) return obs;
+      } catch (_) {}
+    }
+    if (window.syncEngineApiBridge?.Plugin) return window.syncEngineApiBridge;
+    if (window.syncEngineApiBridge?.default?.Plugin) return window.syncEngineApiBridge.default;
+    if (window.obsidian?.Plugin) return window.obsidian;
+  }
+  if (typeof require === "function") {
+    try {
+      const obs = require("obsidian");
+      if (obs?.Plugin) {
+        if (typeof window !== "undefined") window.__obsidian_require__ = require;
+        return obs;
+      }
+    } catch (_) {}
+  }
+  return {};
+}
+
+const MODULE_ID = "bases-task-rows";
+const VIEW_TYPE_ROWS = "task-rows";
+const VIEW_TYPE_PROGRESS = "task-progress";
+const CSS_STYLE_ID = "sync-engine-bases-task-rows-css";
+
+const DEFAULT_SETTINGS = {
+  dateStyle: "emoji",
+  doneDate: "auto",
+  autoRecur: true,
+  defaultShowQuickBar: true,
+  renderMarkdown: true
+};
+
+function normalizeSettings(raw) {
+  const src = raw && typeof raw === "object" ? raw : {};
+  return {
+    dateStyle: src.dateStyle === "dataview" ? "dataview" : "emoji",
+    doneDate: src.doneDate === "always" || src.doneDate === "never" ? src.doneDate : "auto",
+    autoRecur: typeof src.autoRecur === "boolean" ? src.autoRecur : DEFAULT_SETTINGS.autoRecur,
+    defaultShowQuickBar: typeof src.defaultShowQuickBar === "boolean" ? src.defaultShowQuickBar : DEFAULT_SETTINGS.defaultShowQuickBar,
+    renderMarkdown: typeof src.renderMarkdown === "boolean" ? src.renderMarkdown : DEFAULT_SETTINGS.renderMarkdown
+  };
+}
+
+const MODULE_CSS = `
+/* Bases Task Rows (Sync Engine Module) — Native Obsidian Bases Styling */
+.btr-native-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  font-size: var(--font-ui-small);
+}
+
+.btr-native-quickbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-3);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+  background: var(--background-primary);
+  flex-shrink: 0;
+}
+
+.btr-native-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.btr-native-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  height: 24px;
+  border-radius: var(--radius-l, 999px);
+  border: var(--border-width) solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.btr-native-pill:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.btr-native-pill.is-active {
+  background: var(--background-modifier-active-hover, var(--background-secondary));
+  border-color: var(--background-modifier-border);
+  color: var(--text-normal);
+  font-weight: var(--font-semibold);
+}
+
+.btr-native-pill-count {
+  font-size: 0.85em;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.btr-native-pill.is-active .btr-native-pill-count {
+  color: var(--text-muted);
+}
+
+.btr-native-quickbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  margin-inline-start: auto;
+}
+
+.btr-native-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.btr-native-search {
+  height: 24px;
+  min-width: 150px;
+  max-width: 220px;
+  padding: 2px 24px 2px 8px;
+  font-size: var(--font-ui-smaller);
+}
+
+.btr-native-search-clear {
+  position: absolute;
+  inset-inline-end: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  box-shadow: none;
+}
+
+.btr-native-search-clear:hover {
+  color: var(--text-normal);
+}
+
+.btr-native-meta-count {
+  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.btr-native-bulkbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-4-1) var(--size-4-3);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  flex-shrink: 0;
+}
+
+.btr-native-bulkbar-label {
+  font-weight: var(--font-semibold);
+  color: var(--text-normal);
+  margin-inline-end: var(--size-4-1);
+}
+
+.btr-native-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 2px 10px;
+  font-size: var(--font-ui-smaller);
+}
+
+.btr-native-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  min-height: 0;
+}
+
+.btr-native-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+}
+
+.btr-native-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  text-align: start;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  color: var(--text-muted);
+  background: var(--bases-table-header-background, var(--background-primary));
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+  padding: 6px 10px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.btr-native-table th.is-sortable {
+  cursor: pointer;
+}
+
+.btr-native-table th.is-sortable:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+
+.btr-native-th-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btr-native-sort-icon {
+  display: inline-flex;
+  color: var(--interactive-accent);
+  --icon-size: 13px;
+}
+
+.btr-native-table tbody tr.btr-native-row {
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+  transition: background-color 60ms ease;
+}
+
+.btr-native-table tbody tr.btr-native-row:hover {
+  background: var(--background-modifier-hover);
+}
+
+.btr-native-table tbody tr.btr-native-row.is-selected {
+  background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+}
+
+.btr-native-table td {
+  padding: 6px 10px;
+  vertical-align: middle;
+  color: var(--text-normal);
+}
+
+.btr-native-col-select,
+.btr-native-col-done,
+.btr-native-col-actions {
+  width: 28px;
+  padding-inline: 6px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.btr-native-col-select input.btr-native-select {
+  opacity: 0;
+  transition: opacity 80ms ease;
+  cursor: pointer;
+}
+
+.btr-native-row:hover .btr-native-col-select input.btr-native-select,
+.btr-native-row.is-selected .btr-native-col-select input.btr-native-select,
+.btr-native-has-selection .btr-native-col-select input.btr-native-select,
+.btr-native-select-all:checked {
+  opacity: 1;
+}
+
+.btr-native-row .task-list-item-checkbox {
+  margin: 0;
+  cursor: pointer;
+}
+
+.btr-native-col-task {
+  min-width: 220px;
+  max-width: 680px;
+}
+
+.btr-native-task-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.btr-native-task-md {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.btr-native-task-md p {
+  margin: 0;
+  display: inline;
+}
+
+.btr-native-task-md code {
+  font-size: 0.9em;
+  padding: 1px 4px;
+  border-radius: var(--radius-s);
+  background: var(--code-background);
+}
+
+.btr-native-row.is-done .btr-native-task-md,
+.btr-native-row.is-cancelled .btr-native-task-md {
+  color: var(--text-faint);
+  text-decoration: line-through;
+}
+
+.btr-native-task-edit-input {
+  width: 100%;
+  min-width: 180px;
+  height: 26px;
+  font-size: var(--font-ui-small);
+}
+
+.btr-native-open-btn {
+  opacity: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--text-faint);
+  cursor: pointer;
+  flex-shrink: 0;
+  --icon-size: 13px;
+  box-shadow: none;
+}
+
+.btr-native-row:hover .btr-native-open-btn,
+.btr-native-open-btn:focus-visible {
+  opacity: 1;
+}
+
+.btr-native-open-btn:hover {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+
+.btr-native-col-date {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  min-width: 96px;
+}
+
+.btr-native-editable {
+  cursor: pointer;
+  border-radius: var(--radius-s);
+}
+
+.btr-native-editable:hover {
+  background: var(--background-modifier-hover);
+}
+
+.btr-native-date-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+}
+
+.btr-native-date-pill.is-overdue {
+  color: var(--text-error);
+  background: color-mix(in srgb, var(--text-error) 12%, transparent);
+  font-weight: var(--font-medium);
+}
+
+.btr-native-date-pill.is-today {
+  color: var(--text-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+  font-weight: var(--font-semibold);
+}
+
+.btr-native-date-pill.is-week {
+  color: var(--text-normal);
+}
+
+.btr-native-date-empty {
+  color: var(--text-faint);
+  opacity: 0;
+}
+
+.btr-native-row:hover .btr-native-date-empty {
+  opacity: 0.7;
+}
+
+.btr-native-date-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btr-native-date-input {
+  height: 24px;
+  font-size: var(--font-ui-smaller);
+  padding: 0 4px;
+}
+
+.btr-native-prio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: var(--radius-s);
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
+  white-space: nowrap;
+}
+
+.btr-native-prio-5 {
+  color: var(--color-red, var(--text-error));
+  background: color-mix(in srgb, var(--color-red, #e93147) 14%, transparent);
+}
+.btr-native-prio-4 {
+  color: var(--color-orange, #ec7500);
+  background: color-mix(in srgb, var(--color-orange, #ec7500) 14%, transparent);
+}
+.btr-native-prio-3 {
+  color: var(--color-yellow, #e0ac00);
+  background: color-mix(in srgb, var(--color-yellow, #e0ac00) 14%, transparent);
+}
+.btr-native-prio-1 {
+  color: var(--color-blue, #086ddd);
+  background: color-mix(in srgb, var(--color-blue, #086ddd) 12%, transparent);
+}
+.btr-native-prio-0 {
+  color: var(--text-muted);
+  background: var(--background-modifier-hover);
+}
+
+.btr-native-col-tags {
+  max-width: 240px;
+}
+
+.btr-native-tags-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.btr-native-tags-list .tag {
+  margin: 0;
+  cursor: pointer;
+}
+
+.btr-native-col-note,
+.btr-native-col-heading,
+.btr-native-col-recurrence,
+.btr-native-col-prop {
+  white-space: nowrap;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.btr-native-col-prop .bases-rendered-value,
+.btr-native-col-prop .multi-select-container {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.btr-native-group-row td {
+  padding: 8px 10px 5px;
+  font-weight: var(--font-semibold);
+  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  background: var(--background-secondary);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.btr-native-group-badge {
+  margin-inline-start: 6px;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  color: var(--text-muted);
+}
+
+.btr-native-base-group-row td {
+  padding: 9px 10px 5px;
+  font-weight: var(--font-semibold);
+  color: var(--text-accent);
+  background: color-mix(in srgb, var(--background-secondary) 80%, var(--interactive-accent) 6%);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.btr-native-empty {
+  padding: var(--size-4-6) var(--size-4-4);
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* Task Progress View */
+.btp-native-table .btp-native-num {
+  text-align: end;
+  width: 1px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.btp-native-row {
+  cursor: pointer;
+}
+
+.btp-native-progress-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 130px;
+}
+
+.btp-native-bar {
+  width: 78px;
+  height: 6px;
+  border-radius: 999px;
+  accent-color: var(--interactive-accent);
+}
+
+.btp-native-pct {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  font-size: var(--font-ui-smaller);
+}
+
+.btp-native-next {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+`;
+
+const DATE_FIELDS = ["due", "scheduled", "start", "done", "created", "cancelled"];
+const PRIORITY_EMOJI_MAP = {
+  "\u{1F53A}": 5,
+  "\u23EB": 4,
+  "\u{1F53C}": 3,
+  "\u{1F53D}": 1,
+  "\u23EC": 0
+};
+const PRIORITY_TO_EMOJI = {
+  5: "\u{1F53A}",
+  4: "\u23EB",
+  3: "\u{1F53C}",
+  1: "\u{1F53D}",
+  0: "\u23EC"
+};
+const PRIORITY_DV_MAP = {
+  highest: 5,
+  high: 4,
+  medium: 3,
+  normal: 2,
+  none: 2,
+  low: 1,
+  lowest: 0
+};
+const PRIORITY_LABELS = {
+  5: "Highest",
+  4: "High",
+  3: "Medium",
+  2: "",
+  1: "Low",
+  0: "Lowest"
+};
+const PRIORITY_ICONS = {
+  5: "chevrons-up",
+  4: "chevron-up",
+  3: "equal",
+  1: "chevron-down",
+  0: "chevrons-down"
+};
+
+const TASK_LINE_RE = /^((?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[)([^\]\r\n])\]([^\n]*)$/;
+const BLOCK_ID_RE = /([ \t]+\^[A-Za-z0-9-]+)[ \t]*$/;
+const DATE_TOKEN = String.raw`(\[\[\d{4}-\d{2}-\d{2}\]\]|\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?)?(?![\p{L}\p{N}_-])`;
+const EMOJI_DATE_PREFIXES = {
+  due: "(?:\u{1F4C5}|\u{1F4C6}|\u{1F5D3})",
+  scheduled: "(?:\u23F3|\u231B)",
+  start: "\u{1F6EB}",
+  done: "\u2705",
+  created: "\u2795",
+  cancelled: "\u274C"
+};
+const EMOJI_DATE_CANONICAL = {
+  due: "\u{1F4C5}",
+  scheduled: "\u23F3",
+  start: "\u{1F6EB}",
+  done: "\u2705",
+  created: "\u2795",
+  cancelled: "\u274C"
+};
+const DV_DATE_NAMES = {
+  due: ["due"],
+  scheduled: ["scheduled"],
+  start: ["start"],
+  done: ["completion", "done"],
+  created: ["created"],
+  cancelled: ["cancelled"]
+};
+const EMOJI_DATE_RES = Object.fromEntries(
+  DATE_FIELDS.map((f) => [f, new RegExp(`(^|[ \\t])${EMOJI_DATE_PREFIXES[f]}\\uFE0F?[ \\t]*${DATE_TOKEN}`, "u")])
+);
+const DV_DATE_RES = Object.fromEntries(
+  DATE_FIELDS.map((f) => [
+    f,
+    new RegExp(`(^|[ \\t])([[(])[ \\t]*(?:${DV_DATE_NAMES[f].join("|")})[ \\t]*::[ \\t]*${DATE_TOKEN}[ \\t]*[\\])]`, "iu")
+  ])
+);
+const ANY_EMOJI_DATE_RE = /(?:\u{1F4C5}|\u{1F4C6}|\u{1F5D3}|\u23F3|\u231B|\u{1F6EB}|\u2705|\u2795|\u274C)\uFE0F?[ \t]*\d{4}-\d{2}-\d{2}/u;
+const ANY_DV_RE = /[[(][ \t]*[\p{L}\p{N}_-]+[ \t]*::/u;
+const DV_FIELD_RE = /(^|[ \t])[[(][ \t]*([\p{L}\p{N}_ -]+?)[ \t]*::[ \t]*([^\])\r\n]*)[\])]/gu;
+const PRIORITY_EMOJI_RE = /(^|[ \t])(\u{1F53A}|\u23EB|\u{1F53C}|\u{1F53D}|\u23EC)\uFE0F?(?=[ \t]|$)/u;
+const ALL_TASK_EMOJIS = "\u{1F4C5}\u{1F4C6}\u{1F5D3}\u23F3\u231B\u{1F6EB}\u2705\u2795\u274C\u{1F53A}\u23EB\u{1F53C}\u{1F53D}\u23EC\u{1F194}\u26D4\u{1F3C1}\u{1F501}";
+const RECURRENCE_RE = new RegExp(`(^|[ \\t])\u{1F501}\\uFE0F?[ \\t]*([^${ALL_TASK_EMOJIS}[(^]*?)(?=[ \\t]+[${ALL_TASK_EMOJIS}[(^#]|[ \\t]*$)`, "u");
+const TASKS_EXTRA_EMOJI_RE = new RegExp(`(^|[ \\t])(?:\u{1F194}|\u26D4|\u{1F3C1})\\uFE0F?[ \\t]*[^ \\t${ALL_TASK_EMOJIS}]+`, "gu");
+const TAG_CHAR_RE = String.raw`[^\u2000-\u206F\u2E00-\u2E7F'!"#$%&()*+,.:;<=>?@^\u0060{|}~\[\]\\\s]+`;
+const TAG_RE = new RegExp(`(^|[\\s*~=_])#(${TAG_CHAR_RE})`, "gu");
+const LINK_OR_EMBED_RE = /!?\[\[[^\]\n]*\]\]|!?\[[^\]\n]*\]\([^)\n]*\)/gu;
+
+function findCodeSpans(text) {
+  const spans = [];
+  let i = 0;
+  while (i < text.length) {
+    const start = text.indexOf("`", i);
+    if (start < 0) break;
+    let end = start;
+    while (text[end] === "`") end++;
+    const tickLen = end - start;
+    let close = end;
+    let matched = false;
+    while ((close = text.indexOf("`", close)) >= 0) {
+      let cEnd = close;
+      while (text[cEnd] === "`") cEnd++;
+      if (cEnd - close === tickLen) {
+        spans.push([start, cEnd]);
+        i = cEnd;
+        matched = true;
+        break;
+      }
+      close = cEnd;
+    }
+    if (!matched) i = end;
+  }
+  return spans;
+}
+
+function maskCodeSpans(text) {
+  let out = "";
+  let pos = 0;
+  for (const [start, end] of findCodeSpans(text)) {
+    out += text.slice(pos, start) + " ".repeat(end - start);
+    pos = end;
+  }
+  return out + text.slice(pos);
+}
+
+function maskLinksAndCode(text) {
+  return maskCodeSpans(text).replace(LINK_OR_EMBED_RE, (m) => " ".repeat(m.length));
+}
+
+function extractTagMatches(text) {
+  return [...maskLinksAndCode(text).matchAll(TAG_RE)];
+}
+
+function isValidIsoDate(val) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(val)) return false;
+  const [y, m, d] = val.split("-").map(Number);
+  const dt = new Date(0);
+  dt.setUTCFullYear(y, m - 1, d);
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function todayIso(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function addDaysIso(iso, days) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+}
+
+function addMonthsIso(iso, months) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate();
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(Math.min(d, lastDay))}`;
+}
+
+function diffDaysIso(fromIso, toIso) {
+  const toUtc = (s) => {
+    const [y, m, d] = s.split("-").map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((toUtc(toIso) - toUtc(fromIso)) / 86400000);
+}
+
+function parseTaskLineParts(line) {
+  const m = TASK_LINE_RE.exec(line);
+  return m ? { head: m[1], status: m[2], tail: m[3] } : null;
+}
+
+function joinTaskLineParts(parts) {
+  return `${parts.head}${parts.status}]${parts.tail}`;
+}
+
+function isDoneStatus(status) {
+  return status === "x" || status === "X" || status === "-";
+}
+
+function findDateField(tail, field) {
+  const masked = maskCodeSpans(tail);
+  for (const [style, re, valIdx] of [
+    ["emoji", EMOJI_DATE_RES[field], 2],
+    ["dataview", DV_DATE_RES[field], 3]
+  ]) {
+    const gRe = new RegExp(re.source, `${re.flags}g`);
+    for (const hit of masked.matchAll(gRe)) {
+      const value = hit[valIdx].replace(/^\[\[|\]\]$/g, "");
+      if (style === "dataview" && (hit[2] === "[") !== hit[0].endsWith("]")) continue;
+      if (isValidIsoDate(value)) {
+        return { hit, value, style };
+      }
+    }
+  }
+  return null;
+}
+
+function detectDateStyle(tail, defaultStyle) {
+  const masked = maskCodeSpans(tail);
+  if (DATE_FIELDS.some((f) => findDateField(masked, f)?.style === "emoji") || ANY_EMOJI_DATE_RE.test(masked)) {
+    return "emoji";
+  }
+  if (ANY_DV_RE.test(masked)) return "dataview";
+  return defaultStyle || "emoji";
+}
+
+function setDateField(tail, field, newValue, defaultStyle = "emoji") {
+  if (newValue !== null && !isValidIsoDate(newValue)) {
+    throw new Error(`Invalid YYYY-MM-DD date: ${newValue}`);
+  }
+  const existing = findDateField(tail, field);
+  if (existing) {
+    const { hit } = existing;
+    const contentStart = hit.index + hit[1].length;
+    const matchEnd = hit.index + hit[0].length;
+    if (newValue === null) {
+      return tail.slice(0, hit.index) + tail.slice(matchEnd);
+    }
+    const snippet = tail.slice(contentStart, matchEnd);
+    const valPos = snippet.indexOf(existing.value);
+    return (
+      tail.slice(0, contentStart) +
+      snippet.slice(0, valPos) +
+      newValue +
+      snippet.slice(valPos + existing.value.length) +
+      tail.slice(matchEnd)
+    );
+  }
+  if (newValue === null) return tail;
+
+  const style = detectDateStyle(tail, defaultStyle);
+  const token = style === "emoji" ? `${EMOJI_DATE_CANONICAL[field]} ${newValue}` : `[${DV_DATE_NAMES[field][0]}:: ${newValue}]`;
+  const hasCr = tail.endsWith("\r");
+  const body = hasCr ? tail.slice(0, -1) : tail;
+  const blockMatch = BLOCK_ID_RE.exec(body);
+  const mainPart = blockMatch ? body.slice(0, blockMatch.index) : body;
+  const blockPart = blockMatch ? body.slice(blockMatch.index) : "";
+  const trimmedMain = mainPart.replace(/[ \t]+$/, "");
+  return `${trimmedMain} ${token}${mainPart.slice(trimmedMain.length)}${blockPart}${hasCr ? "\r" : ""}`;
+}
+
+function parsePriority(maskedTail) {
+  const em = PRIORITY_EMOJI_RE.exec(maskedTail);
+  if (em) return PRIORITY_EMOJI_MAP[em[2]] ?? 2;
+  for (const m of maskedTail.matchAll(DV_FIELD_RE)) {
+    if (m[2].trim().toLowerCase() === "priority") {
+      return PRIORITY_DV_MAP[m[3].trim().toLowerCase()] ?? 2;
+    }
+  }
+  return 2;
+}
+
+function setPriorityField(tail, newPriority, defaultStyle = "emoji") {
+  const masked = maskCodeSpans(tail);
+  let next = tail;
+  const em = PRIORITY_EMOJI_RE.exec(masked);
+  if (em) {
+    next = next.slice(0, em.index) + next.slice(em.index + em[0].length);
+  } else {
+    for (const m of [...masked.matchAll(DV_FIELD_RE)].reverse()) {
+      if (m[2].trim().toLowerCase() === "priority") {
+        next = next.slice(0, m.index) + next.slice(m.index + m[0].length);
+      }
+    }
+  }
+  if (newPriority === 2 || !(newPriority in PRIORITY_TO_EMOJI)) {
+    return next.replace(/[ \t]{2,}/g, " ");
+  }
+  const style = detectDateStyle(next, defaultStyle);
+  const dvName = Object.keys(PRIORITY_DV_MAP).find((k) => PRIORITY_DV_MAP[k] === newPriority) || "medium";
+  const token = style === "emoji" ? PRIORITY_TO_EMOJI[newPriority] : `[priority:: ${dvName}]`;
+  const hasCr = next.endsWith("\r");
+  const body = hasCr ? next.slice(0, -1) : next;
+  const blockMatch = BLOCK_ID_RE.exec(body);
+  const mainPart = blockMatch ? body.slice(0, blockMatch.index) : body;
+  const blockPart = blockMatch ? body.slice(blockMatch.index) : "";
+  const trimmedMain = mainPart.replace(/[ \t]+$/, "");
+  return `${trimmedMain} ${token}${mainPart.slice(trimmedMain.length)}${blockPart}${hasCr ? "\r" : ""}`;
+}
+
+function extractTags(maskedTail) {
+  const tags = [];
+  for (const m of extractTagMatches(maskedTail)) {
+    const clean = m[2].replace(/\/+$/, "");
+    if (clean && !/^\d+$/.test(clean) && !tags.includes(clean)) {
+      tags.push(clean);
+    }
+  }
+  return tags;
+}
+
+function cleanDisplayText(tail) {
+  const codeSpans = findCodeSpans(tail);
+  if (codeSpans.length) {
+    let pos = 0;
+    let acc = "";
+    for (const [start, end] of codeSpans) {
+      acc += `${cleanDisplayText(tail.slice(pos, start))} ${tail.slice(start, end)} `;
+      pos = end;
+    }
+    return (acc + cleanDisplayText(tail.slice(pos))).replace(/[ \t]+/g, " ").trim();
+  }
+  let text = tail.replace(/\r$/, "").replace(BLOCK_ID_RE, "");
+  for (const f of DATE_FIELDS) {
+    let found = findDateField(text, f);
+    while (found) {
+      text = text.slice(0, found.hit.index) + found.hit[1] + text.slice(found.hit.index + found.hit[0].length);
+      found = findDateField(text, f);
+    }
+  }
+  text = text
+    .replace(DV_FIELD_RE, "$1")
+    .replace(new RegExp(PRIORITY_EMOJI_RE.source, "gu"), "$1")
+    .replace(TASKS_EXTRA_EMOJI_RE, "$1")
+    .replace(RECURRENCE_RE, "$1");
+
+  let removedTag = false;
+  for (const m of extractTagMatches(text).reverse()) {
+    if (/^\d+$/.test(m[2])) continue;
+    const tagStart = m.index + m[1].length;
+    text = text.slice(0, tagStart) + text.slice(m.index + m[0].length);
+    removedTag = true;
+  }
+  if (removedTag) {
+    text = text
+      .replace(/(\*\*|~~|==|__)\1/g, "")
+      .replace(/[ \t]+(\*\*|~~|==|__)(?=[ \t]|$)/g, "$1");
+  }
+  return text.replace(/[ \t]+/g, " ").trim();
+}
+
+function replaceTaskTextPreservingMetadata(rawLine, newDescription) {
+  const parts = parseTaskLineParts(rawLine);
+  if (!parts) return null;
+  const cleanNew = newDescription.replace(/\r?\n/g, " ").trim();
+  if (!cleanNew) return null;
+  const oldClean = cleanDisplayText(parts.tail);
+  if (!oldClean) {
+    return joinTaskLineParts({ ...parts, tail: ` ${cleanNew}${parts.tail}` });
+  }
+  // Try direct replacement if the clean text appears verbatim in tail
+  const idx = parts.tail.indexOf(oldClean);
+  if (idx >= 0) {
+    const newTail = parts.tail.slice(0, idx) + cleanNew + parts.tail.slice(idx + oldClean.length);
+    return joinTaskLineParts({ ...parts, tail: newTail });
+  }
+  // Fallback: keep trailing metadata tokens extracted from tail
+  const info = parseTaskInfo(rawLine);
+  const preservedTokens = [];
+  if (info) {
+    for (const tag of info.tags) preservedTokens.push(`#${tag}`);
+    if (info.priority !== 2 && PRIORITY_TO_EMOJI[info.priority]) preservedTokens.push(PRIORITY_TO_EMOJI[info.priority]);
+    if (info.recurrence) preservedTokens.push(`\u{1F501} ${info.recurrence}`);
+    for (const f of ["start", "scheduled", "due", "created", "done", "cancelled"]) {
+      if (info.dates[f]) preservedTokens.push(`${EMOJI_DATE_CANONICAL[f]} ${info.dates[f]}`);
+    }
+  }
+  const hasCr = parts.tail.endsWith("\r");
+  const suffix = preservedTokens.length ? ` ${preservedTokens.join(" ")}` : "";
+  return joinTaskLineParts({ ...parts, tail: ` ${cleanNew}${suffix}${hasCr ? "\r" : ""}` });
+}
+
+function parseTaskInfo(rawLine) {
+  const parts = parseTaskLineParts(rawLine);
+  if (!parts) return null;
+  const masked = maskCodeSpans(parts.tail);
+  const dates = {};
+  for (const f of DATE_FIELDS) {
+    const found = findDateField(masked, f);
+    if (found) dates[f] = found.value;
+  }
+  const recMatch = RECURRENCE_RE.exec(masked);
+  return {
+    status: parts.status,
+    done: isDoneStatus(parts.status),
+    cancelled: parts.status === "-",
+    text: cleanDisplayText(parts.tail),
+    dates,
+    priority: parsePriority(masked),
+    tags: extractTags(masked),
+    recurrence: recMatch ? recMatch[2].trim() : null
+  };
+}
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+function computeNextRecurrenceDate(rule, baseIso) {
+  if (!isValidIsoDate(baseIso || "")) return null;
+  const lower = rule.toLowerCase().replace(/^every[ \t]+/, "");
+  let count = 1;
+  let unit = null;
+
+  const numUnitMatch = /^(?:every[ \t]+)?(\d{1,3})[ \t]+(days?|weeks?|months?|years?)\b/.exec(rule.toLowerCase());
+  if (numUnitMatch) {
+    count = Number(numUnitMatch[1]);
+    unit = numUnitMatch[2].replace(/s$/, "");
+  } else if (/^(?:every[ \t]+)?\d{1,3}$/.test(rule.trim())) {
+    count = Number(rule.trim().replace(/^\S+[ \t]+/, ""));
+    unit = "day";
+  } else {
+    const simpleMatch = /^(?:every[ \t]+)?(day|week|month|year)\b/.exec(lower);
+    if (simpleMatch) {
+      unit = simpleMatch[1];
+    } else {
+      const wdIdx = WEEKDAYS.findIndex((wd) => lower.startsWith(wd) || lower.startsWith(wd.slice(0, 3)));
+      if (wdIdx < 0) return null;
+      const [y, m, d] = baseIso.split("-").map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      const delta = (wdIdx - dt.getUTCDay() + 7) % 7 || 7;
+      return addDaysIso(baseIso, delta);
+    }
+  }
+  if (unit === "day") return addDaysIso(baseIso, count);
+  if (unit === "week") return addDaysIso(baseIso, count * 7);
+  if (unit === "month") return addMonthsIso(baseIso, count);
+  return addMonthsIso(baseIso, count * 12);
+}
+
+function buildNextRecurringLine(rawLine, today, defaultStyle = "emoji") {
+  const parts = parseTaskLineParts(rawLine);
+  const info = parseTaskInfo(rawLine);
+  if (!parts || !info || !info.recurrence) return null;
+  const anchorField = info.dates.due ? "due" : info.dates.scheduled ? "scheduled" : null;
+  const anchorVal = anchorField ? info.dates[anchorField] : null;
+  if (!anchorVal) return null;
+  const whenDone = /\bwhen[ \t]+done\b/i.test(info.recurrence) && isValidIsoDate(today);
+  const nextVal = computeNextRecurrenceDate(info.recurrence, whenDone ? today : anchorVal);
+  if (!nextVal || nextVal <= anchorVal) return null;
+
+  const deltaDays = diffDaysIso(anchorVal, nextVal);
+  let tail = parts.tail;
+  for (const f of ["start", "scheduled", "due"]) {
+    if (info.dates[f]) {
+      tail = setDateField(tail, f, f === anchorField ? nextVal : addDaysIso(info.dates[f], deltaDays), defaultStyle);
+    }
+  }
+  tail = setDateField(tail, "done", null, defaultStyle);
+  const hasCr = tail.endsWith("\r");
+  const body = (hasCr ? tail.slice(0, -1) : tail).replace(TASKS_EXTRA_EMOJI_RE, "$1").replace(BLOCK_ID_RE, "");
+  return joinTaskLineParts({ head: parts.head, status: " ", tail: body + (hasCr ? "\r" : "") });
+}
+
+function applyTaskMutation(rawLine, action) {
+  const parts = parseTaskLineParts(rawLine);
+  if (!parts) return null;
+  const style = action.style || "emoji";
+  switch (action.type) {
+    case "done": {
+      const doneMode = action.doneDate || "auto";
+      const hasAnyDate = DATE_FIELDS.some((f) => findDateField(parts.tail, f));
+      const needsDoneDate = (doneMode === "always" || (doneMode === "auto" && hasAnyDate)) && !findDateField(parts.tail, "done");
+      const tail = needsDoneDate ? setDateField(parts.tail, "done", action.today, style) : parts.tail;
+      return joinTaskLineParts({ head: parts.head, status: "x", tail });
+    }
+    case "open": {
+      const tail = (action.doneDate || "auto") === "never" ? parts.tail : setDateField(parts.tail, "done", null, style);
+      return joinTaskLineParts({ head: parts.head, status: " ", tail });
+    }
+    case "date":
+      return joinTaskLineParts({ ...parts, tail: setDateField(parts.tail, action.field, action.value, style) });
+    case "today": {
+      const info = parseTaskInfo(rawLine);
+      const targetField = info?.dates?.due ? "due" : info?.dates?.scheduled ? "scheduled" : "due";
+      return joinTaskLineParts({ ...parts, tail: setDateField(parts.tail, targetField, action.today, style) });
+    }
+    case "priority":
+      return joinTaskLineParts({ ...parts, tail: setPriorityField(parts.tail, action.priority, style) });
+    case "text":
+      return replaceTaskTextPreservingMetadata(rawLine, action.text);
+    default:
+      return rawLine;
+  }
+}
+
+function extractChecklistRows(file, content, listItems, headings, entry) {
+  const lines = content.split("\n");
+  const sortedHeadings = [...(headings || [])]
+    .map((h) => ({ line: h.position.start.line, heading: h.heading }))
+    .sort((a, b) => a.line - b.line);
+  const taskLines = (listItems || [])
+    .filter((li) => typeof li.task === "string")
+    .map((li) => li.position.start.line)
+    .sort((a, b) => a - b);
+
+  const rows = [];
+  let hIdx = -1;
+  for (const lineNum of taskLines) {
+    const raw = lines[lineNum];
+    if (raw === undefined || !parseTaskLineParts(raw)) continue;
+    while (hIdx + 1 < sortedHeadings.length && sortedHeadings[hIdx + 1].line < lineNum) hIdx++;
+    const info = parseTaskInfo(raw);
+    if (!info) continue;
+    rows.push({
+      id: `${file.path}#${lineNum}`,
+      path: file.path,
+      note: file.basename,
+      file,
+      entry,
+      line: lineNum,
+      raw,
+      heading: hIdx >= 0 ? sortedHeadings[hIdx].heading : "",
+      info
+    });
+  }
+  return rows;
+}
+
+function getDueBucket(info, today) {
+  if (info.done) return "done";
+  const d = info.dates.due || info.dates.scheduled;
+  if (!d) return "none";
+  if (d < today) return "overdue";
+  if (d === today) return "today";
+  if (d <= addDaysIso(today, 7)) return "week";
+  return "later";
+}
+
+const DUE_BUCKET_LABELS = {
+  overdue: "Overdue",
+  today: "Today",
+  week: "Next 7 days",
+  later: "Later",
+  none: "No date",
+  done: "Done"
+};
+const DUE_BUCKET_ORDER = ["overdue", "today", "week", "later", "none", "done"];
+
+const compareNatural = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base", numeric: true });
+const compareFilePos = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line);
+function compareOptStr(a, b, dir) {
+  if (a === b) return 0;
+  if (a === undefined) return 1;
+  if (b === undefined) return -1;
+  return (a < b ? -1 : 1) * dir;
+}
+
+function sortTaskRows(rows, sortKey, desc) {
+  const dir = desc ? -1 : 1;
+  return [...rows].sort((a, b) => {
+    let cmp = 0;
+    switch (sortKey) {
+      case "due":
+        cmp = compareOptStr(a.info.dates.due, b.info.dates.due, dir);
+        break;
+      case "scheduled":
+        cmp = compareOptStr(a.info.dates.scheduled, b.info.dates.scheduled, dir);
+        break;
+      case "priority":
+        cmp = (b.info.priority - a.info.priority) * dir;
+        break;
+      case "text":
+        cmp = compareNatural(a.info.text, b.info.text) * dir;
+        break;
+      case "note":
+        cmp = compareNatural(a.note, b.note) * dir;
+        break;
+      case "heading":
+        cmp = compareNatural(a.heading || "", b.heading || "") * dir;
+        break;
+      case "file":
+      default:
+        cmp = compareFilePos(a, b) * dir;
+        break;
+    }
+    return cmp || compareFilePos(a, b);
+  });
+}
+
+function matchesStatusFilter(row, statusFilter, today) {
+  switch (statusFilter) {
+    case "open":
+      return !row.info.done;
+    case "done":
+      return row.info.done;
+    case "today":
+      return !row.info.done && (row.info.dates.due === today || row.info.dates.scheduled === today);
+    case "overdue":
+      return !row.info.done && !!row.info.dates.due && row.info.dates.due < today;
+    case "all":
+    default:
+      return true;
+  }
+}
+
+function matchesQuery(row, tokens) {
+  if (!tokens.length) return true;
+  const hay = `${row.info.text} ${row.info.tags.map((t) => `#${t}`).join(" ")} ${row.note} ${row.heading}`.toLowerCase();
+  return tokens.every((t) => hay.includes(t));
+}
+
+function groupTaskKeys(row, groupBy, today) {
+  switch (groupBy) {
+    case "note":
+      return [[row.path, row.note]];
+    case "heading":
+      return [[`${row.path}#${row.heading}`, row.heading ? `${row.note} \u203A ${row.heading}` : `${row.note} (No heading)`]];
+    case "tag":
+      return row.info.tags.length ? row.info.tags.map((t) => [`#${t}`, `#${t}`]) : [["", "No tag"]];
+    case "dueBucket": {
+      const b = getDueBucket(row.info, today);
+      return [[b, DUE_BUCKET_LABELS[b]]];
+    }
+    case "priority": {
+      const p = row.info.priority;
+      return [[String(p), PRIORITY_LABELS[p] || "Normal"]];
+    }
+    case "status":
+      return [[row.info.done ? "done" : "open", row.info.done ? "Done" : "Open"]];
+    case "none":
+    default:
+      return [["", ""]];
+  }
+}
+
+function groupTaskRows(rows, groupBy, today) {
+  const map = new Map();
+  for (const row of rows) {
+    for (const [key, label] of groupTaskKeys(row, groupBy, today)) {
+      let grp = map.get(key);
+      if (!grp) {
+        grp = { key, label, rows: [] };
+        map.set(key, grp);
+      }
+      grp.rows.push(row);
+    }
+  }
+  const groups = [...map.values()];
+  if (groupBy === "dueBucket") {
+    groups.sort((a, b) => DUE_BUCKET_ORDER.indexOf(a.key) - DUE_BUCKET_ORDER.indexOf(b.key));
+  } else if (groupBy === "priority") {
+    groups.sort((a, b) => Number(b.key) - Number(a.key));
+  } else if (groupBy === "tag") {
+    groups.sort((a, b) => (a.key === "" ? 1 : b.key === "" ? -1 : compareNatural(a.label, b.label)));
+  } else if (groupBy !== "none") {
+    groups.sort((a, b) => compareNatural(a.label, b.label));
+  }
+  return groups;
+}
+
+function parseTagList(str) {
+  if (typeof str !== "string") return [];
+  const out = [];
+  for (const part of str.split(/[\s,]+/u)) {
+    const clean = part.replace(/^#+/u, "").replace(/\/+$/u, "").toLowerCase();
+    if (clean && !out.includes(clean)) out.push(clean);
+  }
+  return out;
+}
+
+function hasMatchingTag(taskTags, filterTags) {
+  for (const t of taskTags || []) {
+    const lower = t.toLowerCase();
+    for (const ft of filterTags) {
+      if (lower === ft || lower.startsWith(`${ft}/`)) return true;
+    }
+  }
+  return false;
+}
+
+function computeNoteProgress(tasks, today, filterTags = []) {
+  let open = 0;
+  let done = 0;
+  let cancelled = 0;
+  let overdue = 0;
+  let nextDue = null;
+  let nextTask = null;
+
+  for (const info of tasks) {
+    if (filterTags.length && !hasMatchingTag(info.tags, filterTags)) continue;
+    if (info.cancelled) {
+      cancelled++;
+    } else if (info.done) {
+      done++;
+    } else {
+      open++;
+      if (nextTask === null) {
+        nextTask = info.text.trim() || info.tags.map((t) => `#${t}`).join(" ");
+      }
+      const d = info.dates.due;
+      if (d) {
+        if (nextDue === null || d < nextDue) nextDue = d;
+        if (d < today) overdue++;
+      }
+    }
+  }
+
+  const total = open + done;
+  let percent = null;
+  if (total > 0) {
+    percent = Math.round((done / total) * 100);
+    if (done > 0 && percent === 0) percent = 1;
+    if (done < total && percent === 100) percent = 99;
+  }
+  return { open, done, cancelled, total, percent, nextDue, overdue, nextTask };
+}
+
+function getPluginClass(app) {
+  const obs = resolveObsidianApi(app);
+  const {
+    Plugin,
+    PluginSettingTab,
+    Setting,
+    BasesView,
+    TFile,
+    TFolder,
+    Notice,
+    Menu,
+    Modal,
+    Keymap,
+    MarkdownRenderer,
+    Component,
+    setIcon,
+    normalizePath
+  } = obs;
+
+  if (!Plugin || !BasesView) {
+    throw new Error("Obsidian BasesView API is not available (requires Obsidian 1.10+).");
+  }
+
+  class DatePickerModal extends Modal {
+    constructor(app, title, initialValue, onPick) {
+      super(app);
+      this.titleText = title;
+      this.value = initialValue || todayIso();
+      this.onPick = onPick;
+    }
+    onOpen() {
+      const { contentEl } = this;
+      contentEl.empty();
+      contentEl.createEl("h3", { text: this.titleText });
+      let inputEl = null;
+      new Setting(contentEl)
+        .setName("Date")
+        .addText((text) => {
+          text.inputEl.type = "date";
+          text.setValue(this.value);
+          text.onChange((v) => { this.value = v; });
+          inputEl = text.inputEl;
+        });
+      const actions = contentEl.createDiv({ cls: "modal-button-container" });
+      const clearBtn = actions.createEl("button", { text: "Clear date" });
+      clearBtn.addEventListener("click", () => { this.close(); this.onPick(null); });
+      const cancelBtn = actions.createEl("button", { text: "Cancel" });
+      cancelBtn.addEventListener("click", () => this.close());
+      const saveBtn = actions.createEl("button", { cls: "mod-cta", text: "Apply" });
+      saveBtn.addEventListener("click", () => {
+        const val = (inputEl?.value || this.value || "").trim();
+        this.close();
+        if (val === "" || isValidIsoDate(val)) this.onPick(val || null);
+      });
+    }
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
+  function buildTaskRowsOptions(plugin) {
+    return [
+      {
+        type: "toggle",
+        key: "showQuickBar",
+        displayName: "Show status pills & quick filter bar",
+        default: plugin.settings.defaultShowQuickBar
+      },
+      {
+        type: "dropdown",
+        key: "status",
+        displayName: "Default status filter",
+        default: "open",
+        options: {
+          open: "Open tasks",
+          done: "Done tasks",
+          today: "Today",
+          overdue: "Overdue",
+          all: "All tasks"
+        }
+      },
+      {
+        type: "dropdown",
+        key: "taskGroupBy",
+        displayName: "Group tasks by",
+        default: "none",
+        options: {
+          none: "No task groups",
+          note: "Note",
+          heading: "Heading",
+          tag: "Tag",
+          dueBucket: "Due bucket (Overdue, Today, Week...)",
+          priority: "Priority",
+          status: "Status (Open / Done)"
+        }
+      },
+      {
+        type: "dropdown",
+        key: "taskSort",
+        displayName: "Sort tasks by",
+        default: "due",
+        options: {
+          due: "Due date",
+          scheduled: "Scheduled date",
+          priority: "Priority",
+          text: "Task text",
+          note: "Note name",
+          heading: "Heading",
+          file: "Order in note"
+        }
+      },
+      {
+        type: "toggle",
+        key: "taskSortDesc",
+        displayName: "Sort descending",
+        default: false
+      },
+      {
+        type: "toggle",
+        key: "renderMarkdown",
+        displayName: "Render Markdown in task text",
+        default: plugin.settings.renderMarkdown
+      },
+      {
+        type: "group",
+        displayName: "Task columns",
+        items: [
+          { type: "toggle", key: "showDue", displayName: "Due date", default: true },
+          { type: "toggle", key: "showScheduled", displayName: "Scheduled date", default: true },
+          { type: "toggle", key: "showPriority", displayName: "Priority", default: true },
+          { type: "toggle", key: "showTags", displayName: "Tags", default: true },
+          { type: "toggle", key: "showNote", displayName: "Source note", default: true },
+          { type: "toggle", key: "showHeading", displayName: "Heading", default: false },
+          { type: "toggle", key: "showRecurrence", displayName: "Recurrence", default: false }
+        ]
+      }
+    ];
+  }
+
+  class NativeTaskRowsBasesView extends BasesView {
+    constructor(controller, containerEl, plugin) {
+      super(controller);
+      this.type = VIEW_TYPE_ROWS;
+      this.plugin = plugin;
+      this.rootEl = containerEl.createDiv({ cls: "btr-native-view" });
+      this.allRows = [];
+      this.baseBuckets = [];
+      this.byId = new Map();
+      this.shownIds = [];
+      this.selected = new Set();
+      this.trackedPaths = new Set();
+      this.fileCache = new Map();
+      this.searchQuery = "";
+      this.statusOverride = null;
+      this.reloadTimer = null;
+      this.generation = 0;
+      this.renderComp = null;
+
+      this.rootEl.addEventListener("change", (ev) => this.handleChange(ev));
+      this.rootEl.addEventListener("click", (ev) => this.handleClick(ev));
+      this.rootEl.addEventListener("dblclick", (ev) => this.handleDblClick(ev));
+      this.rootEl.addEventListener("contextmenu", (ev) => this.handleContextMenu(ev));
+    }
+
+    onload() {
+      this.plugin.rowViews.add(this);
+      this.registerEvent(
+        this.app.metadataCache.on("changed", (file) => {
+          if (this.trackedPaths.has(file.path)) this.scheduleReload();
+        })
+      );
+      if (this.trackedPaths.size > 0 || this.data) {
+        this.scheduleReload(0);
+      }
+    }
+
+    onunload() {
+      this.plugin.rowViews.delete(this);
+      if (this.reloadTimer !== null) {
+        window.clearTimeout(this.reloadTimer);
+        this.reloadTimer = null;
+      }
+      this.unloadRenderComp();
+      this.rootEl.empty();
+    }
+
+    unloadRenderComp() {
+      if (this.renderComp) {
+        try { this.renderComp.unload(); } catch (_) {}
+        this.renderComp = null;
+      }
+    }
+
+    onDataUpdated() {
+      this.statusOverride = null;
+      this.scheduleReload(60);
+    }
+
+    scheduleReload(delay = 120) {
+      if (this.reloadTimer !== null) window.clearTimeout(this.reloadTimer);
+      this.reloadTimer = window.setTimeout(() => {
+        this.reloadTimer = null;
+        this.reload();
+      }, delay);
+    }
+
+    getOpt(key, validMap, fallback) {
+      const val = this.config?.get(key);
+      return typeof val === "string" && (!validMap || val in validMap) ? val : fallback;
+    }
+
+    getFlag(key, fallback) {
+      const val = this.config?.get(key);
+      return typeof val === "boolean" ? val : fallback;
+    }
+
+    async reload() {
+      const gen = ++this.generation;
+      const rawGrouped = Array.isArray(this.data?.groupedData) && this.data.groupedData.length
+        ? this.data.groupedData
+        : [{ hasKey: () => false, key: null, entries: this.data?.data ?? [] }];
+
+      const buckets = [];
+      const seenPaths = new Set();
+      const allRows = [];
+
+      for (const grp of rawGrouped) {
+        const hasKey = typeof grp.hasKey === "function" ? grp.hasKey() : false;
+        const groupLabel = hasKey ? (grp.key?.toString?.().trim() || "Empty") : "";
+        const bucketRows = [];
+        for (const entry of grp.entries || []) {
+          const file = entry?.file;
+          if (!(file instanceof TFile) || file.extension !== "md") continue;
+          seenPaths.add(file.path);
+          const rows = await this.readTasksForFile(file, entry);
+          bucketRows.push(...rows);
+          allRows.push(...rows);
+        }
+        buckets.push({ hasKey, label: groupLabel, rows: bucketRows });
+      }
+
+      if (gen !== this.generation) return;
+
+      for (const cachedPath of [...this.fileCache.keys()]) {
+        if (!seenPaths.has(cachedPath)) this.fileCache.delete(cachedPath);
+      }
+
+      this.trackedPaths = seenPaths;
+      this.baseBuckets = buckets;
+      this.allRows = allRows;
+
+      const prevById = this.byId;
+      this.byId = new Map(allRows.map((r) => [r.id, r]));
+      for (const id of [...this.selected]) {
+        const cur = this.byId.get(id);
+        const prev = prevById.get(id);
+        if (!cur || cur.raw !== prev?.raw) this.selected.delete(id);
+      }
+
+      this.render();
+    }
+
+    async readTasksForFile(file, entry) {
+      const cache = this.app.metadataCache.getFileCache(file);
+      const listItems = (cache?.listItems ?? []).filter((li) => li.task !== undefined);
+      if (!listItems.length) return [];
+      const cached = this.fileCache.get(file.path);
+      if (cached && cached.mtime === file.stat.mtime && cached.size === file.stat.size && cached.meta === cache) {
+        return cached.rows.map((r) => (r.entry === entry ? r : { ...r, entry }));
+      }
+      const content = await this.app.vault.cachedRead(file);
+      const rows = extractChecklistRows(file, content, listItems, cache?.headings ?? [], entry);
+      this.fileCache.set(file.path, { mtime: file.stat.mtime, size: file.stat.size, meta: cache, rows });
+      return rows;
+    }
+
+    getActiveBaseProperties(showNote) {
+      const order = typeof this.config?.getOrder === "function" ? this.config.getOrder() : [];
+      if (!Array.isArray(order)) return [];
+      return order.filter((propId) => {
+        if (!propId || typeof propId !== "string") return false;
+        if (showNote && (propId === "file.name" || propId === "file.basename")) return false;
+        return true;
+      });
+    }
+
+    render() {
+      const today = todayIso();
+      const showQuickBar = this.getFlag("showQuickBar", this.plugin.settings.defaultShowQuickBar);
+      const configuredStatus = this.getOpt("status", { open: 1, done: 1, today: 1, overdue: 1, all: 1 }, "open");
+      const activeStatus = this.statusOverride ?? configuredStatus;
+      const taskGroupBy = this.getOpt("taskGroupBy", { none: 1, note: 1, heading: 1, tag: 1, dueBucket: 1, priority: 1, status: 1 }, "none");
+      const sortKey = this.getOpt("taskSort", { due: 1, scheduled: 1, priority: 1, text: 1, note: 1, heading: 1, file: 1 }, this.getOpt("rowSort", null, "due"));
+      const sortDesc = this.getFlag("taskSortDesc", this.getFlag("descending", false));
+      const useMarkdown = this.getFlag("renderMarkdown", this.plugin.settings.renderMarkdown);
+
+      const cols = {
+        due: this.getFlag("showDue", true),
+        scheduled: this.getFlag("showScheduled", true),
+        priority: this.getFlag("showPriority", true),
+        tags: this.getFlag("showTags", true),
+        note: this.getFlag("showNote", true),
+        heading: this.getFlag("showHeading", false),
+        recurrence: this.getFlag("showRecurrence", false)
+      };
+
+      const baseProps = this.getActiveBaseProperties(cols.note);
+      const tokens = this.searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
+      const queryMatchedAll = this.allRows.filter((r) => matchesQuery(r, tokens));
+
+      const statusCounts = {
+        all: queryMatchedAll.length,
+        open: queryMatchedAll.filter((r) => matchesStatusFilter(r, "open", today)).length,
+        done: queryMatchedAll.filter((r) => matchesStatusFilter(r, "done", today)).length,
+        today: queryMatchedAll.filter((r) => matchesStatusFilter(r, "today", today)).length,
+        overdue: queryMatchedAll.filter((r) => matchesStatusFilter(r, "overdue", today)).length
+      };
+
+      const searchInputActive = this.rootEl.querySelector(".btr-native-search") === activeDocument.activeElement;
+      const searchCursor = searchInputActive ? this.rootEl.querySelector(".btr-native-search")?.selectionStart : null;
+
+      this.unloadRenderComp();
+      this.renderComp = new Component();
+      this.renderComp.load();
+
+      const frag = createFragment();
+
+      if (showQuickBar) {
+        this.renderQuickBar(frag, activeStatus, statusCounts);
+      }
+
+      if (this.selected.size > 0) {
+        this.renderBulkBar(frag);
+      }
+
+      const scrollEl = frag.createDiv({ cls: "btr-native-scroll" });
+      if (this.selected.size > 0) scrollEl.addClass("btr-native-has-selection");
+
+      const table = scrollEl.createEl("table", { cls: "bases-table btr-native-table" });
+      const theadRow = table.createEl("thead").createEl("tr");
+
+      const selectTh = theadRow.createEl("th", { cls: "btr-native-col-select" });
+      selectTh.createEl("input", {
+        type: "checkbox",
+        cls: "btr-native-select-all",
+        attr: { "aria-label": "Select all visible tasks" }
+      });
+      theadRow.createEl("th", { cls: "btr-native-col-done" });
+
+      this.renderSortableHeader(theadRow, "Task", "text", sortKey, sortDesc, "btr-native-col-task");
+      if (cols.due) this.renderSortableHeader(theadRow, "Due", "due", sortKey, sortDesc, "btr-native-col-date");
+      if (cols.scheduled) this.renderSortableHeader(theadRow, "Scheduled", "scheduled", sortKey, sortDesc, "btr-native-col-date");
+      if (cols.priority) this.renderSortableHeader(theadRow, "Priority", "priority", sortKey, sortDesc);
+      if (cols.tags) theadRow.createEl("th", { text: "Tags" });
+      if (cols.recurrence) theadRow.createEl("th", { text: "Repeats" });
+      if (cols.note) this.renderSortableHeader(theadRow, "Note", "note", sortKey, sortDesc, "btr-native-col-note");
+      if (cols.heading) this.renderSortableHeader(theadRow, "Heading", "heading", sortKey, sortDesc, "btr-native-col-heading");
+
+      for (const propId of baseProps) {
+        const displayName = this.config?.getDisplayName?.(propId) || propId.replace(/^(note|file|formula)\./, "");
+        theadRow.createEl("th", { text: displayName, cls: "btr-native-col-prop" });
+      }
+
+      const totalCols =
+        2 +
+        1 +
+        (cols.due ? 1 : 0) +
+        (cols.scheduled ? 1 : 0) +
+        (cols.priority ? 1 : 0) +
+        (cols.tags ? 1 : 0) +
+        (cols.recurrence ? 1 : 0) +
+        (cols.note ? 1 : 0) +
+        (cols.heading ? 1 : 0) +
+        baseProps.length;
+
+      const tbody = table.createEl("tbody");
+      const newShownIds = [];
+      let totalMatched = 0;
+
+      const hasNativeGrouping = this.baseBuckets.length > 1 || (this.baseBuckets.length === 1 && this.baseBuckets[0].hasKey);
+
+      for (const bucket of this.baseBuckets) {
+        const filteredBucket = bucket.rows.filter(
+          (r) => matchesStatusFilter(r, activeStatus, today) && matchesQuery(r, tokens)
+        );
+        if (!filteredBucket.length && hasNativeGrouping) continue;
+
+        const sortedBucket = sortTaskRows(filteredBucket, sortKey, sortDesc);
+        totalMatched += sortedBucket.length;
+
+        if (hasNativeGrouping && bucket.hasKey) {
+          const baseGrpTr = tbody.createEl("tr", { cls: "btr-native-base-group-row" });
+          const baseGrpTd = baseGrpTr.createEl("td", { attr: { colspan: String(totalCols) } });
+          baseGrpTd.createSpan({ text: bucket.label });
+          baseGrpTd.createSpan({ cls: "btr-native-group-badge", text: String(sortedBucket.length) });
+        }
+
+        const taskGroups = groupTaskRows(sortedBucket, taskGroupBy, today);
+        for (const tGroup of taskGroups) {
+          if (taskGroupBy !== "none") {
+            const grpTr = tbody.createEl("tr", { cls: "btr-native-group-row" });
+            const grpTd = grpTr.createEl("td", { attr: { colspan: String(totalCols) } });
+            grpTd.createSpan({ text: tGroup.label });
+            grpTd.createSpan({ cls: "btr-native-group-badge", text: String(tGroup.rows.length) });
+          }
+          for (const row of tGroup.rows) {
+            newShownIds.push(row.id);
+            this.renderTaskRow(tbody, row, { today, cols, baseProps, useMarkdown });
+          }
+        }
+      }
+
+      this.shownIds = newShownIds;
+
+      if (totalMatched === 0) {
+        scrollEl.createDiv({
+          cls: "btr-native-empty",
+          text: this.allRows.length
+            ? "No checklist tasks match the current filter."
+            : "No checklist tasks found in the notes selected by this base."
+        });
+      }
+
+      // Update count in quickbar if present
+      const countEl = frag.querySelector(".btr-native-meta-count");
+      if (countEl) {
+        countEl.setText(`${totalMatched} ${totalMatched === 1 ? "task" : "tasks"} \xB7 ${this.trackedPaths.size} ${this.trackedPaths.size === 1 ? "note" : "notes"}`);
+      }
+
+      this.rootEl.replaceChildren(frag);
+      this.syncSelectAllCheckbox();
+
+      if (searchInputActive) {
+        const input = this.rootEl.querySelector(".btr-native-search");
+        if (input) {
+          input.focus();
+          const pos = typeof searchCursor === "number" ? searchCursor : input.value.length;
+          input.setSelectionRange(pos, pos);
+        }
+      }
+    }
+
+    renderQuickBar(parent, activeStatus, counts) {
+      const bar = parent.createDiv({ cls: "btr-native-quickbar" });
+      const pills = bar.createDiv({ cls: "btr-native-pills" });
+
+      const statusDefs = [
+        { id: "open", label: "Open" },
+        { id: "today", label: "Today" },
+        { id: "overdue", label: "Overdue" },
+        { id: "done", label: "Done" },
+        { id: "all", label: "All" }
+      ];
+
+      for (const st of statusDefs) {
+        const btn = pills.createEl("button", {
+          type: "button",
+          cls: `btr-native-pill${activeStatus === st.id ? " is-active" : ""}`
+        });
+        btn.dataset.status = st.id;
+        btn.createSpan({ text: st.label });
+        btn.createSpan({ cls: "btr-native-pill-count", text: String(counts[st.id] ?? 0) });
+        btn.addEventListener("click", () => {
+          this.statusOverride = st.id;
+          this.config?.set("status", st.id);
+          this.render();
+        });
+      }
+
+      const right = bar.createDiv({ cls: "btr-native-quickbar-right" });
+      const searchWrap = right.createDiv({ cls: "btr-native-search-wrap" });
+      const input = searchWrap.createEl("input", {
+        type: "search",
+        cls: "btr-native-search",
+        attr: { placeholder: "Filter tasks, #tags, notes...", "aria-label": "Filter tasks" }
+      });
+      input.value = this.searchQuery;
+      input.addEventListener("input", () => {
+        this.searchQuery = input.value;
+        this.render();
+      });
+
+      if (this.searchQuery) {
+        const clr = searchWrap.createEl("button", {
+          type: "button",
+          cls: "btr-native-search-clear",
+          attr: { "aria-label": "Clear filter" }
+        });
+        setIcon(clr, "x");
+        clr.addEventListener("click", () => {
+          this.searchQuery = "";
+          this.render();
+        });
+      }
+
+      right.createSpan({ cls: "btr-native-meta-count" });
+    }
+
+    renderBulkBar(parent) {
+      const bar = parent.createDiv({ cls: "btr-native-bulkbar" });
+      bar.createSpan({ cls: "btr-native-bulkbar-label", text: `${this.selected.size} selected` });
+
+      const addBtn = (label, icon, onClick) => {
+        const btn = bar.createEl("button", { type: "button", cls: "btr-native-bulk-btn" });
+        const ic = btn.createSpan();
+        setIcon(ic, icon);
+        btn.createSpan({ text: label });
+        btn.addEventListener("click", onClick);
+      };
+
+      addBtn("Complete", "check", () => this.runBulkAction("done"));
+      addBtn("Reopen", "rotate-ccw", () => this.runBulkAction("open"));
+      addBtn("Due today", "calendar-check", () => this.runBulkAction("today"));
+      addBtn("Set due...", "calendar", () => {
+        new DatePickerModal(this.app, `Set due date (${this.selected.size} tasks)`, todayIso(), async (val) => {
+          await this.applyToSelected({ type: "date", field: "due", value: val });
+        }).open();
+      });
+      addBtn("Priority...", "flag", (ev) => this.openPriorityMenu(ev, this.getSelectedRows()));
+      addBtn("Clear", "x", () => {
+        this.selected.clear();
+        this.render();
+      });
+    }
+
+    renderSortableHeader(tr, label, key, activeSort, sortDesc, extraCls = "") {
+      const isSorted = activeSort === key;
+      const th = tr.createEl("th", { cls: `is-sortable${extraCls ? ` ${extraCls}` : ""}${isSorted ? " is-sorted" : ""}` });
+      const inner = th.createSpan({ cls: "btr-native-th-inner" });
+      inner.createSpan({ text: label });
+      if (isSorted) {
+        const iconSpan = inner.createSpan({ cls: "btr-native-sort-icon" });
+        setIcon(iconSpan, sortDesc ? "arrow-down" : "arrow-up");
+      }
+      th.addEventListener("click", () => {
+        if (activeSort === key) {
+          this.config?.set("taskSortDesc", !sortDesc);
+        } else {
+          this.config?.set("taskSort", key);
+          this.config?.set("taskSortDesc", key === "priority");
+        }
+        this.render();
+      });
+    }
+
+    renderTaskRow(tbody, row, { today, cols, baseProps, useMarkdown }) {
+      const info = row.info;
+      const isSelected = this.selected.has(row.id);
+      const tr = tbody.createEl("tr", {
+        cls: [
+          "bases-tr",
+          "btr-native-row",
+          info.done ? "is-done" : "",
+          info.cancelled ? "is-cancelled" : "",
+          isSelected ? "is-selected" : ""
+        ].filter(Boolean).join(" ")
+      });
+      tr.dataset.id = row.id;
+
+      // Select checkbox
+      const selectTd = tr.createEl("td", { cls: "bases-td btr-native-col-select" });
+      const selectCb = selectTd.createEl("input", {
+        type: "checkbox",
+        cls: "btr-native-select",
+        attr: { "aria-label": "Select task" }
+      });
+      selectCb.checked = isSelected;
+
+      // Done checkbox
+      const doneTd = tr.createEl("td", { cls: "bases-td btr-native-col-done" });
+      const doneCb = doneTd.createEl("input", {
+        type: "checkbox",
+        cls: "task-list-item-checkbox",
+        attr: { "aria-label": info.done ? "Mark task open" : "Mark task done" }
+      });
+      doneCb.checked = info.done;
+
+      // Task description
+      const taskTd = tr.createEl("td", { cls: "bases-td btr-native-col-task" });
+      const taskWrap = taskTd.createDiv({ cls: "btr-native-task-wrap" });
+      const mdEl = taskWrap.createDiv({ cls: "btr-native-task-md" });
+      const displayText = info.text || "(empty task)";
+      if (useMarkdown && MarkdownRenderer?.render) {
+        MarkdownRenderer.render(this.app, displayText, mdEl, row.path, this.renderComp).catch(() => {
+          mdEl.setText(displayText);
+        });
+      } else {
+        mdEl.setText(displayText);
+      }
+
+      const openBtn = taskWrap.createEl("button", {
+        type: "button",
+        cls: "btr-native-open-btn",
+        attr: { "aria-label": "Open note at task line", title: "Open note at task line" }
+      });
+      setIcon(openBtn, "arrow-up-right");
+
+      // Due date
+      if (cols.due) {
+        this.renderDateCell(tr, row, "due", info.dates.due, today);
+      }
+      // Scheduled date
+      if (cols.scheduled) {
+        this.renderDateCell(tr, row, "scheduled", info.dates.scheduled, today);
+      }
+      // Priority
+      if (cols.priority) {
+        const prioTd = tr.createEl("td", {
+          cls: "bases-td btr-native-col-priority btr-native-editable",
+          attr: { "aria-label": "Edit priority" }
+        });
+        if (info.priority !== 2) {
+          const pill = prioTd.createSpan({ cls: `btr-native-prio-pill btr-native-prio-${info.priority}` });
+          if (PRIORITY_ICONS[info.priority]) {
+            const ic = pill.createSpan();
+            setIcon(ic, PRIORITY_ICONS[info.priority]);
+          }
+          pill.createSpan({ text: PRIORITY_LABELS[info.priority] });
+        } else {
+          prioTd.createSpan({ cls: "btr-native-date-empty", text: "Set..." });
+        }
+      }
+      // Tags
+      if (cols.tags) {
+        const tagsTd = tr.createEl("td", { cls: "bases-td btr-native-col-tags" });
+        if (info.tags.length) {
+          const wrap = tagsTd.createDiv({ cls: "btr-native-tags-list" });
+          for (const tag of info.tags) {
+            const tagEl = wrap.createSpan({ cls: "tag", text: `#${tag}` });
+            tagEl.dataset.tagFilter = `#${tag}`;
+          }
+        }
+      }
+      // Recurrence
+      if (cols.recurrence) {
+        tr.createEl("td", { cls: "bases-td btr-native-col-recurrence", text: info.recurrence || "" });
+      }
+      // Note
+      if (cols.note) {
+        const noteTd = tr.createEl("td", { cls: "bases-td btr-native-col-note" });
+        noteTd.createEl("a", {
+          cls: "internal-link btr-native-note-link",
+          text: row.note,
+          href: row.path
+        });
+      }
+      // Heading
+      if (cols.heading) {
+        tr.createEl("td", { cls: "bases-td btr-native-col-heading", text: row.heading });
+      }
+      // Native Bases Properties from `order`
+      for (const propId of baseProps) {
+        const propTd = tr.createEl("td", { cls: "bases-td btr-native-col-prop" });
+        try {
+          const val = row.entry?.getValue?.(propId);
+          if (val !== undefined && val !== null) {
+            if (typeof val.renderTo === "function") {
+              val.renderTo(propTd, this.app.renderContext ?? { hoverPopover: null });
+            } else {
+              const str = val.toString?.() ?? String(val);
+              if (str && str !== "null" && str !== "undefined") propTd.setText(str);
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    renderDateCell(tr, row, field, value, today) {
+      const td = tr.createEl("td", {
+        cls: "bases-td btr-native-col-date btr-native-editable",
+        attr: { "aria-label": `Edit ${field} date` }
+      });
+      td.dataset.dateField = field;
+      if (value) {
+        let bucketCls = "";
+        if (field === "due" && !row.info.done) {
+          if (value < today) bucketCls = "is-overdue";
+          else if (value === today) bucketCls = "is-today";
+          else if (value <= addDaysIso(today, 7)) bucketCls = "is-week";
+        } else if (field === "scheduled" && !row.info.done && value === today) {
+          bucketCls = "is-today";
+        }
+        td.createSpan({ cls: `btr-native-date-pill ${bucketCls}`.trim(), text: value });
+      } else {
+        td.createSpan({ cls: "btr-native-date-empty", text: "Set..." });
+      }
+    }
+
+    rowFromTarget(target) {
+      const id = target?.closest?.("tr.btr-native-row")?.dataset?.id;
+      return id ? this.byId.get(id) : null;
+    }
+
+    getSelectedRows() {
+      return this.allRows.filter((r) => this.selected.has(r.id));
+    }
+
+    syncSelectAllCheckbox() {
+      const el = this.rootEl.querySelector("input.btr-native-select-all");
+      if (el) {
+        el.checked = this.shownIds.length > 0 && this.shownIds.every((id) => this.selected.has(id));
+      }
+    }
+
+    handleChange(ev) {
+      const target = ev.target;
+      if (!target) return;
+
+      if (target.classList?.contains("btr-native-select-all")) {
+        const checked = target.checked;
+        for (const id of this.shownIds) {
+          if (checked) this.selected.add(id);
+          else this.selected.delete(id);
+        }
+        this.render();
+        return;
+      }
+
+      const row = this.rowFromTarget(target);
+      if (!row) return;
+
+      if (target.classList?.contains("btr-native-select")) {
+        if (target.checked) this.selected.add(row.id);
+        else this.selected.delete(row.id);
+        this.render();
+        return;
+      }
+
+      if (target.classList?.contains("task-list-item-checkbox")) {
+        target.disabled = true;
+        const mut = target.checked ? { type: "done", today: todayIso() } : { type: "open" };
+        this.plugin.editRows([row], mut).then(() => this.scheduleReload(0));
+      }
+    }
+
+    handleClick(ev) {
+      const target = ev.target;
+      if (!target) return;
+
+      // Tag pill click -> add/toggle tag filter in quickbar
+      const tagPill = target.closest?.(".btr-native-tags-list .tag");
+      if (tagPill?.dataset?.tagFilter) {
+        ev.preventDefault();
+        const t = tagPill.dataset.tagFilter;
+        this.searchQuery = this.searchQuery.includes(t)
+          ? this.searchQuery.replace(t, "").replace(/\s+/g, " ").trim()
+          : `${this.searchQuery} ${t}`.trim();
+        this.render();
+        return;
+      }
+
+      const row = this.rowFromTarget(target);
+      if (!row) return;
+
+      // Open source note button or Note column link
+      if (target.closest?.(".btr-native-open-btn") || target.closest?.("a.btr-native-note-link")) {
+        ev.preventDefault();
+        this.openRow(row, Keymap?.isModEvent?.(ev) ?? false);
+        return;
+      }
+
+      // Internal wikilink inside rendered Markdown task text
+      const mdLink = target.closest?.(".btr-native-task-md a.internal-link");
+      if (mdLink) {
+        ev.preventDefault();
+        const linkHref = mdLink.getAttribute("data-href") || mdLink.getAttribute("href") || mdLink.textContent;
+        if (linkHref) {
+          this.app.workspace.openLinkText(linkHref, row.path, Keymap?.isModEvent?.(ev) ?? false);
+        }
+        return;
+      }
+
+      // External link inside rendered Markdown task text -> let browser handle
+      if (target.closest?.(".btr-native-task-md a.external-link")) {
+        return;
+      }
+
+      // Priority cell click
+      const prioTd = target.closest?.("td.btr-native-col-priority");
+      if (prioTd) {
+        ev.preventDefault();
+        this.openPriorityMenu(ev, [row]);
+        return;
+      }
+
+      // Date cell click
+      const dateTd = target.closest?.("td.btr-native-col-date");
+      if (dateTd?.dataset?.dateField) {
+        ev.preventDefault();
+        this.startInlineDateEdit(dateTd, row, dateTd.dataset.dateField);
+      }
+    }
+
+    handleDblClick(ev) {
+      const target = ev.target;
+      const taskTd = target?.closest?.("td.btr-native-col-task");
+      if (!taskTd) return;
+      if (target.closest?.("a, button, input")) return;
+      const row = this.rowFromTarget(target);
+      if (row) {
+        ev.preventDefault();
+        this.startInlineTextEdit(taskTd, row);
+      }
+    }
+
+    handleContextMenu(ev) {
+      const row = this.rowFromTarget(ev.target);
+      if (!row) return;
+      ev.preventDefault();
+
+      const targetRows = this.selected.has(row.id) && this.selected.size > 1 ? this.getSelectedRows() : [row];
+      const countLabel = targetRows.length > 1 ? ` (${targetRows.length} tasks)` : "";
+      const today = todayIso();
+      const menu = new Menu();
+
+      if (targetRows.some((r) => !r.info.done)) {
+        menu.addItem((item) =>
+          item.setTitle(`Complete${countLabel}`).setIcon("check").onClick(() => {
+            this.plugin.editRows(targetRows, { type: "done", today }).then(() => this.scheduleReload(0));
+          })
+        );
+      }
+      if (targetRows.some((r) => r.info.done)) {
+        menu.addItem((item) =>
+          item.setTitle(`Reopen${countLabel}`).setIcon("rotate-ccw").onClick(() => {
+            this.plugin.editRows(targetRows, { type: "open" }).then(() => this.scheduleReload(0));
+          })
+        );
+      }
+
+      menu.addSeparator();
+
+      menu.addItem((item) =>
+        item.setTitle(`Due: Today${countLabel}`).setIcon("calendar-check").onClick(() => {
+          this.plugin.editRows(targetRows, { type: "date", field: "due", value: today }).then(() => this.scheduleReload(0));
+        })
+      );
+      menu.addItem((item) =>
+        item.setTitle(`Due: Tomorrow${countLabel}`).setIcon("calendar-plus").onClick(() => {
+          this.plugin.editRows(targetRows, { type: "date", field: "due", value: addDaysIso(today, 1) }).then(() => this.scheduleReload(0));
+        })
+      );
+      menu.addItem((item) =>
+        item.setTitle(`Due: Next week${countLabel}`).setIcon("calendar-arrow-up").onClick(() => {
+          this.plugin.editRows(targetRows, { type: "date", field: "due", value: addDaysIso(today, 7) }).then(() => this.scheduleReload(0));
+        })
+      );
+      menu.addItem((item) =>
+        item.setTitle(`Set due date...${countLabel}`).setIcon("calendar").onClick(() => {
+          new DatePickerModal(this.app, `Set due date${countLabel}`, targetRows[0].info.dates.due || today, (val) => {
+            this.plugin.editRows(targetRows, { type: "date", field: "due", value: val }).then(() => this.scheduleReload(0));
+          }).open();
+        })
+      );
+      menu.addItem((item) =>
+        item.setTitle(`Clear due date${countLabel}`).setIcon("calendar-off").onClick(() => {
+          this.plugin.editRows(targetRows, { type: "date", field: "due", value: null }).then(() => this.scheduleReload(0));
+        })
+      );
+
+      menu.addSeparator();
+
+      for (const p of [5, 4, 3, 2, 1, 0]) {
+        const label = p === 2 ? "Normal (clear)" : PRIORITY_LABELS[p];
+        menu.addItem((item) =>
+          item.setTitle(`Priority: ${label}`).setIcon(PRIORITY_ICONS[p] || "minus").onClick(() => {
+            this.plugin.editRows(targetRows, { type: "priority", priority: p }).then(() => this.scheduleReload(0));
+          })
+        );
+      }
+
+      if (targetRows.length === 1) {
+        menu.addSeparator();
+        menu.addItem((item) =>
+          item.setTitle("Edit task text").setIcon("pencil").onClick(() => {
+            const tr = this.rootEl.querySelector(`tr.btr-native-row[data-id="${CSS.escape(row.id)}"]`);
+            const td = tr?.querySelector("td.btr-native-col-task");
+            if (td) this.startInlineTextEdit(td, row);
+          })
+        );
+        menu.addItem((item) =>
+          item.setTitle("Open note at task line").setIcon("arrow-up-right").onClick(() => this.openRow(row, false))
+        );
+        menu.addItem((item) =>
+          item.setTitle("Open in new tab").setIcon("file-plus").onClick(() => this.openRow(row, true))
+        );
+      }
+
+      menu.showAtMouseEvent(ev);
+    }
+
+    openPriorityMenu(ev, targetRows) {
+      if (!targetRows.length) return;
+      const menu = new Menu();
+      for (const p of [5, 4, 3, 2, 1, 0]) {
+        const label = p === 2 ? "Normal (none)" : PRIORITY_LABELS[p];
+        menu.addItem((item) =>
+          item
+            .setTitle(label)
+            .setIcon(PRIORITY_ICONS[p] || "minus")
+            .onClick(() => {
+              this.plugin.editRows(targetRows, { type: "priority", priority: p }).then(() => this.scheduleReload(0));
+            })
+        );
+      }
+      if (ev instanceof MouseEvent) menu.showAtMouseEvent(ev);
+      else menu.showAtPosition({ x: 200, y: 200 });
+    }
+
+    startInlineDateEdit(td, row, field) {
+      if (td.querySelector("input")) return;
+      const currentVal = row.info.dates[field] || "";
+      td.empty();
+      const wrap = td.createDiv({ cls: "btr-native-date-editor" });
+      const input = wrap.createEl("input", { type: "date", cls: "btr-native-date-input" });
+      input.value = currentVal;
+
+      let committed = false;
+      const finish = (save) => {
+        if (committed) return;
+        committed = true;
+        const nextVal = input.value.trim();
+        if (!save || nextVal === currentVal) {
+          this.render();
+          return;
+        }
+        this.plugin.editRows([row], { type: "date", field, value: nextVal || null }).then(() => this.scheduleReload(0));
+      };
+
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true); }
+        else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      });
+      input.addEventListener("blur", () => finish(true));
+      input.focus();
+    }
+
+    startInlineTextEdit(td, row) {
+      if (td.querySelector("input.btr-native-task-edit-input")) return;
+      const currentText = row.info.text;
+      td.empty();
+      const input = td.createEl("input", { type: "text", cls: "btr-native-task-edit-input" });
+      input.value = currentText;
+
+      let committed = false;
+      const finish = (save) => {
+        if (committed) return;
+        committed = true;
+        const nextText = input.value.trim();
+        if (!save || !nextText || nextText === currentText) {
+          this.render();
+          return;
+        }
+        this.plugin.editRows([row], { type: "text", text: nextText }).then(() => this.scheduleReload(0));
+      };
+
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") { e.preventDefault(); finish(true); }
+        else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      });
+      input.addEventListener("blur", () => finish(true));
+      input.focus();
+      input.select();
+    }
+
+    async applyToSelected(mutation) {
+      const rows = this.getSelectedRows();
+      if (!rows.length) return;
+      await this.plugin.editRows(rows, mutation);
+      this.selected.clear();
+      this.scheduleReload(0);
+    }
+
+    async runBulkAction(actionType) {
+      const selectedRows = this.getSelectedRows();
+      const targetRows = selectedRows.length
+        ? selectedRows
+        : this.shownIds.map((id) => this.byId.get(id)).filter((r) => r && !r.info.done);
+
+      if (!targetRows.length) {
+        new Notice("No matching tasks to update.");
+        return 0;
+      }
+
+      const today = todayIso();
+      const mut =
+        actionType === "done"
+          ? { type: "done", today }
+          : actionType === "open"
+          ? { type: "open" }
+          : { type: "today", today };
+
+      const res = await this.plugin.editRows(targetRows, mut);
+      this.selected.clear();
+      this.scheduleReload(0);
+      if (res.written > 0) {
+        const label = actionType === "done" ? "Completed" : actionType === "open" ? "Reopened" : "Moved to today";
+        new Notice(`${label} ${res.written} ${res.written === 1 ? "task" : "tasks"}.`);
+      }
+      return res.written;
+    }
+
+    async openRow(row, newTab) {
+      const file = this.app.vault.getFileByPath(row.path);
+      if (file) {
+        await this.app.workspace.getLeaf(newTab).openFile(file, { eState: { line: row.line } });
+      }
+    }
+  }
+
+  function buildTaskProgressOptions() {
+    return [
+      {
+        type: "dropdown",
+        key: "progressSort",
+        displayName: "Sort notes by",
+        default: "progress",
+        options: {
+          progress: "Progress %",
+          open: "Open tasks",
+          due: "Next due date",
+          overdue: "Overdue count",
+          note: "Note name"
+        }
+      },
+      { type: "toggle", key: "descending", displayName: "Sort highest first", default: false },
+      { type: "toggle", key: "showEmpty", displayName: "Show notes without tasks", default: false },
+      { type: "text", key: "tag", displayName: "Count only tasks with tag(s)", default: "", placeholder: "#next-action, #work" },
+      { type: "toggle", key: "onlyWithoutNext", displayName: "Only notes without a next task", default: false }
+    ];
+  }
+
+  class NativeTaskProgressBasesView extends BasesView {
+    constructor(controller, containerEl, plugin) {
+      super(controller);
+      this.type = VIEW_TYPE_PROGRESS;
+      this.plugin = plugin;
+      this.rootEl = containerEl.createDiv({ cls: "btr-native-view btp-native-view" });
+      this.buckets = [];
+      this.trackedPaths = new Set();
+      this.fileCache = new Map();
+      this.reloadTimer = null;
+      this.generation = 0;
+
+      this.rootEl.addEventListener("click", (ev) => this.handleClick(ev));
+      this.rootEl.addEventListener("auxclick", (ev) => {
+        if (ev.button === 1) this.handleClick(ev);
+      });
+    }
+
+    onload() {
+      this.plugin.progressViews.add(this);
+      this.registerEvent(
+        this.app.metadataCache.on("changed", (file) => {
+          if (this.trackedPaths.has(file.path)) this.scheduleReload();
+        })
+      );
+      if (this.trackedPaths.size > 0 || this.data) this.scheduleReload(0);
+    }
+
+    onunload() {
+      this.plugin.progressViews.delete(this);
+      if (this.reloadTimer !== null) {
+        window.clearTimeout(this.reloadTimer);
+        this.reloadTimer = null;
+      }
+      this.rootEl.empty();
+    }
+
+    onDataUpdated() {
+      this.statusOverride = null;
+      this.scheduleReload(60);
+    }
+
+    scheduleReload(delay = 120) {
+      if (this.reloadTimer !== null) window.clearTimeout(this.reloadTimer);
+      this.reloadTimer = window.setTimeout(() => {
+        this.reloadTimer = null;
+        this.reload();
+      }, delay);
+    }
+
+    async reload() {
+      const gen = ++this.generation;
+      const rawGrouped = Array.isArray(this.data?.groupedData) && this.data.groupedData.length
+        ? this.data.groupedData
+        : [{ hasKey: () => false, key: null, entries: this.data?.data ?? [] }];
+
+      const seenPaths = new Set();
+      const buckets = [];
+
+      for (const grp of rawGrouped) {
+        const hasKey = typeof grp.hasKey === "function" ? grp.hasKey() : false;
+        const label = hasKey ? (grp.key?.toString?.().trim() || "Empty") : "";
+        const notes = [];
+        for (const entry of grp.entries || []) {
+          const file = entry?.file;
+          if (!(file instanceof TFile) || file.extension !== "md") continue;
+          seenPaths.add(file.path);
+          const tasks = await this.readTaskInfos(file);
+          notes.push({ file, entry, tasks });
+        }
+        buckets.push({ hasKey, label, notes });
+      }
+
+      if (gen !== this.generation) return;
+      for (const cachedPath of [...this.fileCache.keys()]) {
+        if (!seenPaths.has(cachedPath)) this.fileCache.delete(cachedPath);
+      }
+
+      this.trackedPaths = seenPaths;
+      this.buckets = buckets;
+      this.render();
+    }
+
+    async readTaskInfos(file) {
+      const cache = this.app.metadataCache.getFileCache(file);
+      const listItems = (cache?.listItems ?? []).filter((li) => li.task !== undefined);
+      if (!listItems.length) return [];
+      const cached = this.fileCache.get(file.path);
+      if (cached && cached.mtime === file.stat.mtime && cached.size === file.stat.size && cached.meta === cache) {
+        return cached.infos;
+      }
+      const content = await this.app.vault.cachedRead(file);
+      const infos = extractChecklistRows(file, content, listItems, [], null).map((r) => r.info);
+      this.fileCache.set(file.path, { mtime: file.stat.mtime, size: file.stat.size, meta: cache, infos });
+      return infos;
+    }
+
+    getSortKey() {
+      const val = this.config?.get("progressSort");
+      return typeof val === "string" && val in { progress: 1, open: 1, due: 1, overdue: 1, note: 1 } ? val : "progress";
+    }
+
+    getFlag(key, fallback) {
+      const val = this.config?.get(key);
+      return typeof val === "boolean" ? val : fallback;
+    }
+
+    render() {
+      const today = todayIso();
+      const sortKey = this.getSortKey();
+      const desc = this.getFlag("descending", false);
+      const showEmpty = this.getFlag("showEmpty", false);
+      const onlyWithoutNext = this.getFlag("onlyWithoutNext", false);
+      const filterTags = parseTagList(this.config?.get("tag"));
+      const hasTagFilter = filterTags.length > 0;
+      const order = (typeof this.config?.getOrder === "function" ? this.config.getOrder() : []) || [];
+      const baseProps = order.filter((p) => p && p !== "file.name" && p !== "file.basename");
+
+      const dir = desc ? -1 : 1;
+      const cmpNullable = (a, b) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : (a < b ? -1 : 1) * dir);
+
+      const frag = createFragment();
+      const scrollEl = frag.createDiv({ cls: "btr-native-scroll" });
+      const table = scrollEl.createEl("table", { cls: "bases-table btr-native-table btp-native-table" });
+      const theadRow = table.createEl("thead").createEl("tr");
+
+      for (const [label, cls] of [
+        ["Note", ""],
+        ["Open", "btp-native-num"],
+        ["Done", "btp-native-num"],
+        ["Total", "btp-native-num"],
+        ["Progress", ""],
+        ["Next due", ""],
+        ["Overdue", "btp-native-num"]
+      ]) {
+        theadRow.createEl("th", { text: label, cls });
+      }
+      if (hasTagFilter) theadRow.createEl("th", { text: "Next task" });
+      for (const propId of baseProps) {
+        theadRow.createEl("th", { text: this.config?.getDisplayName?.(propId) || propId, cls: "btr-native-col-prop" });
+      }
+
+      const totalCols = 7 + (hasTagFilter ? 1 : 0) + baseProps.length;
+      const tbody = table.createEl("tbody");
+      const hasNativeGrouping = this.buckets.length > 1 || (this.buckets.length === 1 && this.buckets[0].hasKey);
+      let renderedNotes = 0;
+
+      for (const bucket of this.buckets) {
+        let items = bucket.notes.map((n) => {
+          const progress = computeNoteProgress(n.tasks, today, filterTags);
+          const anyTotal = hasTagFilter ? computeNoteProgress(n.tasks, today).total : progress.total;
+          return { file: n.file, entry: n.entry, progress, anyTotal };
+        });
+
+        if (!showEmpty) items = items.filter((it) => it.anyTotal > 0);
+        if (hasTagFilter && onlyWithoutNext) items = items.filter((it) => it.progress.nextTask === null);
+
+        items.sort((a, b) => {
+          let cmp = 0;
+          switch (sortKey) {
+            case "progress":
+              cmp = cmpNullable(a.progress.percent, b.progress.percent) || cmpNullable(a.progress.done, b.progress.done);
+              break;
+            case "open":
+              cmp = (a.progress.open - b.progress.open) * dir;
+              break;
+            case "overdue":
+              cmp = (a.progress.overdue - b.progress.overdue) * dir;
+              break;
+            case "due":
+              cmp = cmpNullable(a.progress.nextDue, b.progress.nextDue);
+              break;
+            case "note":
+              cmp = compareNatural(a.file.basename, b.file.basename) * dir;
+              break;
+          }
+          return cmp || compareNatural(a.file.basename, b.file.basename);
+        });
+
+        if (!items.length && hasNativeGrouping) continue;
+        if (hasNativeGrouping && bucket.hasKey) {
+          const grpTr = tbody.createEl("tr", { cls: "btr-native-base-group-row" });
+          const grpTd = grpTr.createEl("td", { attr: { colspan: String(totalCols) } });
+          grpTd.createSpan({ text: bucket.label });
+          grpTd.createSpan({ cls: "btr-native-group-badge", text: String(items.length) });
+        }
+
+        for (const item of items) {
+          renderedNotes++;
+          const g = item.progress;
+          const tr = tbody.createEl("tr", { cls: "bases-tr btr-native-row btp-native-row" });
+          tr.dataset.path = item.file.path;
+
+          const noteTd = tr.createEl("td", { cls: "bases-td btr-native-col-note" });
+          noteTd.createEl("a", { cls: "internal-link", text: item.file.basename, href: item.file.path });
+
+          tr.createEl("td", { cls: "bases-td btp-native-num", text: String(g.open) });
+          tr.createEl("td", { cls: "bases-td btp-native-num", text: String(g.done) });
+          tr.createEl("td", { cls: "bases-td btp-native-num", text: String(g.total) });
+
+          const progTd = tr.createEl("td", { cls: "bases-td" });
+          if (g.percent !== null) {
+            const wrap = progTd.createDiv({ cls: "btp-native-progress-wrap" });
+            wrap.createEl("progress", { cls: "btp-native-bar", attr: { max: "100", value: String(g.percent) } });
+            wrap.createSpan({ cls: "btp-native-pct", text: `${g.percent}%` });
+          }
+
+          const dueTd = tr.createEl("td", { cls: "bases-td btr-native-col-date" });
+          if (g.nextDue) {
+            const cls = g.nextDue < today ? "is-overdue" : g.nextDue === today ? "is-today" : "";
+            dueTd.createSpan({ cls: `btr-native-date-pill ${cls}`.trim(), text: g.nextDue });
+          }
+
+          const overTd = tr.createEl("td", { cls: "bases-td btp-native-num", text: String(g.overdue) });
+          if (g.overdue > 0) overTd.addClass("is-overdue");
+
+          if (hasTagFilter) {
+            tr.createEl("td", { cls: "bases-td btp-native-next", text: g.nextTask || "" });
+          }
+
+          for (const propId of baseProps) {
+            const propTd = tr.createEl("td", { cls: "bases-td btr-native-col-prop" });
+            try {
+              const val = item.entry?.getValue?.(propId);
+              if (val !== undefined && val !== null) {
+                if (typeof val.renderTo === "function") {
+                  val.renderTo(propTd, this.app.renderContext ?? { hoverPopover: null });
+                } else {
+                  const str = val.toString?.() ?? String(val);
+                  if (str && str !== "null" && str !== "undefined") propTd.setText(str);
+                }
+              }
+            } catch (_) {}
+          }
+        }
+      }
+
+      if (renderedNotes === 0) {
+        scrollEl.createDiv({
+          cls: "btr-native-empty",
+          text: this.trackedPaths.size
+            ? "No notes match the task progress filter."
+            : "No notes in this base."
+        });
+      }
+
+      this.rootEl.replaceChildren(frag);
+    }
+
+    handleClick(ev) {
+      const path = ev.target?.closest?.("tr.btp-native-row")?.dataset?.path;
+      if (!path) return;
+      ev.preventDefault();
+      const file = this.app.vault.getFileByPath(path);
+      if (file) {
+        this.app.workspace.getLeaf(ev.button === 1 ? "tab" : Keymap?.isModEvent?.(ev)).openFile(file);
+      }
+    }
+  }
+
+  class BasesTaskRowsSettingTab extends PluginSettingTab {
+    constructor(app, plugin) {
+      super(app, plugin);
+      this.plugin = plugin;
+    }
+
+    display() {
+      const { containerEl } = this;
+      containerEl.empty();
+
+      new Setting(containerEl).setName("Bases Task Rows").setHeading();
+
+      new Setting(containerEl)
+        .setName("Done date when completing a task")
+        .setDesc("Auto adds a done date only to tasks that already carry a date. Always adds one to every completed task.")
+        .addDropdown((dd) =>
+          dd
+            .addOption("auto", "Auto")
+            .addOption("always", "Always")
+            .addOption("never", "Never")
+            .setValue(this.plugin.settings.doneDate)
+            .onChange(async (val) => {
+              this.plugin.settings.doneDate = val;
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Format for newly added dates")
+        .setDesc("Used when a task line has no date yet. Lines with existing dates keep their own format.")
+        .addDropdown((dd) =>
+          dd
+            .addOption("emoji", "Tasks emoji (\u{1F4C5} YYYY-MM-DD)")
+            .addOption("dataview", "Dataview field ([due:: YYYY-MM-DD])")
+            .setValue(this.plugin.settings.dateStyle)
+            .onChange(async (val) => {
+              this.plugin.settings.dateStyle = val;
+              await this.plugin.saveSettings();
+            })
+        );
+
+      new Setting(containerEl)
+        .setName("Create next occurrence for recurring (\u{1F501}) tasks")
+        .setDesc("Automatically inserts the next open task occurrence when completing a recurring task.")
+        .addToggle((tog) =>
+          tog.setValue(this.plugin.settings.autoRecur).onChange(async (val) => {
+            this.plugin.settings.autoRecur = val;
+            await this.plugin.saveSettings();
+          })
+        );
+
+      new Setting(containerEl)
+        .setName("Show quick status pills by default")
+        .setDesc("Default visibility of the compact Open / Today / Overdue / Done bar in new Task Rows views.")
+        .addToggle((tog) =>
+          tog.setValue(this.plugin.settings.defaultShowQuickBar).onChange(async (val) => {
+            this.plugin.settings.defaultShowQuickBar = val;
+            await this.plugin.saveSettings();
+            this.plugin.refreshViews();
+          })
+        );
+
+      new Setting(containerEl)
+        .setName("Render Markdown in task text by default")
+        .setDesc("Renders wikilinks, inline code, and formatting inside task descriptions.")
+        .addToggle((tog) =>
+          tog.setValue(this.plugin.settings.renderMarkdown).onChange(async (val) => {
+            this.plugin.settings.renderMarkdown = val;
+            await this.plugin.saveSettings();
+            this.plugin.refreshViews();
+          })
+        );
+    }
+  }
+
+  return class BasesTaskRowsPlugin extends Plugin {
+    constructor(app, manifest) {
+      super(app, manifest);
+      this.settings = { ...DEFAULT_SETTINGS };
+      this.rowViews = new Set();
+      this.progressViews = new Set();
+    }
+
+    async onload() {
+      await this.loadSettings();
+
+      this.settingTab = new BasesTaskRowsSettingTab(this.app, this);
+      this.addSettingTab(this.settingTab);
+
+      const basesPlugin = this.app?.internalPlugins?.getEnabledPluginById?.("bases");
+      const hasCommunityConflict =
+        !!this.app?.plugins?.plugins?.["bases-task-rows"] &&
+        this.app.plugins.plugins["bases-task-rows"] !== this;
+
+      if (hasCommunityConflict) {
+        new Notice(
+          "Bases Task Rows: Please disable the community 'Bases Task Rows' plugin in Settings \u2192 Community Plugins so the Sync Engine module can register cleanly.",
+          8000
+        );
+      }
+
+      // Clear any stale/conflicting view registration owned by unloaded/old view types if safe
+      if (basesPlugin?.registrations?.[VIEW_TYPE_ROWS] && hasCommunityConflict) {
+        delete basesPlugin.registrations[VIEW_TYPE_ROWS];
+      }
+      if (basesPlugin?.registrations?.[VIEW_TYPE_PROGRESS] && hasCommunityConflict) {
+        delete basesPlugin.registrations[VIEW_TYPE_PROGRESS];
+      }
+
+      this.registerBasesView(VIEW_TYPE_ROWS, {
+        name: "Tasks Row",
+        icon: "list-checks",
+        factory: (controller, containerEl) => new NativeTaskRowsBasesView(controller, containerEl, this),
+        options: () => buildTaskRowsOptions(this)
+      });
+
+      this.registerBasesView(VIEW_TYPE_PROGRESS, {
+        name: "Task Progress",
+        icon: "percent",
+        factory: (controller, containerEl) => new NativeTaskProgressBasesView(controller, containerEl, this),
+        options: () => buildTaskProgressOptions()
+      });
+
+      this.addCommand({
+        id: "create-task-base",
+        name: "Create checklist tasks base for current folder",
+        callback: () => this.createTaskBase()
+      });
+
+      this.addCommand({
+        id: "bulk-complete-tasks",
+        name: "Complete selected or visible tasks",
+        checkCallback: (checking) => {
+          const view = this.activeRowView();
+          if (!view) return false;
+          if (!checking) view.runBulkAction("done");
+          return true;
+        }
+      });
+
+      this.addCommand({
+        id: "bulk-move-today",
+        name: "Move selected or visible tasks to today",
+        checkCallback: (checking) => {
+          const view = this.activeRowView();
+          if (!view) return false;
+          if (!checking) view.runBulkAction("today");
+          return true;
+        }
+      });
+
+      this.app.workspace.onLayoutReady(() => {
+        this.reopenStaleBases();
+      });
+    }
+
+    onunload() {
+      this.unregisterBasesViews();
+      this.rowViews.clear();
+      this.progressViews.clear();
+    }
+
+    unregisterBasesViews() {
+      const basesPlugin = this.app?.internalPlugins?.getEnabledPluginById?.("bases");
+      if (basesPlugin?.registrations) {
+        if (basesPlugin.registrations[VIEW_TYPE_ROWS]) delete basesPlugin.registrations[VIEW_TYPE_ROWS];
+        if (basesPlugin.registrations[VIEW_TYPE_PROGRESS]) delete basesPlugin.registrations[VIEW_TYPE_PROGRESS];
+      }
+    }
+
+    async reopenStaleBases() {
+      for (const leaf of this.app.workspace.getLeavesOfType("bases")) {
+        const container = leaf.view?.containerEl;
+        if (!container) continue;
+        const hasOldOrEmpty =
+          container.querySelector(".btr-view") !== null ||
+          (container.querySelector(".btr-native-view") !== null &&
+            ![...this.rowViews, ...this.progressViews].some((v) => container.contains(v.rootEl)));
+        if (!hasOldOrEmpty) continue;
+        const state = leaf.getViewState();
+        await leaf.setViewState({ type: "empty" });
+        await leaf.setViewState(state);
+      }
+    }
+
+    async loadSettings() {
+      this.settings = normalizeSettings(await this.loadData());
+    }
+
+    async saveSettings() {
+      await this.saveData(this.settings);
+    }
+
+    refreshViews() {
+      for (const v of this.rowViews) v.render();
+      for (const v of this.progressViews) v.render();
+    }
+
+    activeRowView() {
+      const connected = [...this.rowViews].filter((v) => v.rootEl?.isConnected);
+      const recentEl = this.app.workspace.getMostRecentLeaf()?.view?.containerEl ?? null;
+      return (recentEl ? connected.find((v) => recentEl.contains(v.rootEl)) : null) ?? connected[connected.length - 1] ?? null;
+    }
+
+    async editRows(rows, action) {
+      const byFile = new Map();
+      const recurInserts = new Map();
+      const style = this.settings.dateStyle;
+      const fullAction =
+        action.type === "done" || action.type === "open"
+          ? { ...action, doneDate: this.settings.doneDate, style }
+          : { ...action, style };
+
+      for (const row of rows) {
+        if (action.type === "done" && row.info.done) continue;
+        if (action.type === "open" && !row.info.done) continue;
+        const nextLine = applyTaskMutation(row.raw, fullAction);
+        if (nextLine === null || nextLine === row.raw) continue;
+
+        const list = byFile.get(row.path) ?? [];
+        list.push({ line: row.line, expected: row.raw, next: nextLine });
+        byFile.set(row.path, list);
+
+        if (action.type === "done" && this.settings.autoRecur) {
+          const nextOcc = buildNextRecurringLine(row.raw, fullAction.today, style);
+          if (nextOcc) {
+            const rList = recurInserts.get(row.path) ?? [];
+            rList.push({ after: row.line, text: nextOcc });
+            recurInserts.set(row.path, rList);
+          }
+        }
+      }
+
+      let written = 0;
+      let conflicts = 0;
+
+      for (const [filePath, edits] of byFile) {
+        const file = this.app.vault.getAbstractFileByPath(filePath);
+        if (!(file instanceof TFile)) {
+          conflicts += edits.length;
+          continue;
+        }
+        const inserts = recurInserts.get(filePath) ?? [];
+        await this.app.vault.process(file, (content) => {
+          const lines = content.split("\n");
+          const applied = [];
+          for (const ed of edits) {
+            if (!Number.isInteger(ed.line) || ed.line < 0 || lines[ed.line] !== ed.expected || ed.next.includes("\n")) {
+              conflicts++;
+              continue;
+            }
+            const hadCr = ed.expected.endsWith("\r");
+            let val = ed.next;
+            if (hadCr && !val.endsWith("\r")) val += "\r";
+            else if (!hadCr && val.endsWith("\r")) val = val.slice(0, -1);
+            lines[ed.line] = val;
+            applied.push(ed.line);
+            written++;
+          }
+          if (applied.length && inserts.length) {
+            for (const ins of [...inserts].sort((a, b) => b.after - a.after)) {
+              if (applied.includes(ins.after)) {
+                lines.splice(ins.after + 1, 0, ins.text);
+                written++;
+              }
+            }
+          }
+          return applied.length ? lines.join("\n") : content;
+        });
+      }
+
+      if (conflicts > 0) {
+        new Notice(`${conflicts} ${conflicts === 1 ? "task" : "tasks"} changed on disk since last read; skipped.`);
+      }
+      return { written, conflicts };
+    }
+
+    async createTaskBase() {
+      const parent = this.app.workspace.getActiveFile()?.parent ?? this.app.vault.getRoot();
+      const folderPath = parent instanceof TFolder ? parent.path : "/";
+      const prefix = folderPath === "/" ? "" : `${folderPath}/`;
+      let basePath = normalizePath(`${prefix}Tasks.base`);
+      for (let i = 2; this.app.vault.getAbstractFileByPath(basePath) && i < 100; i++) {
+        basePath = normalizePath(`${prefix}Tasks ${i}.base`);
+      }
+      if (this.app.vault.getAbstractFileByPath(basePath)) {
+        new Notice("Could not find a free filename for the task base.");
+        return;
+      }
+      const filterBlock =
+        folderPath === "/" || folderPath === ""
+          ? ""
+          : `filters:\n  and:\n    - file.inFolder(${JSON.stringify(folderPath)})\n`;
+      const yaml = `${filterBlock}views:\n  - type: ${VIEW_TYPE_ROWS}\n    name: Tasks Row\n    status: open\n    taskSort: due\n  - type: ${VIEW_TYPE_PROGRESS}\n    name: Task Progress\n    progressSort: progress\n`;
+      const created = await this.app.vault.create(basePath, yaml);
+      await this.app.workspace.getLeaf(false).openFile(created);
+    }
+  };
+}
+
+export default class BasesTaskRowsSyncModule {
+  constructor(ctx) {
+    this.ctx = ctx;
+    this.app = ctx?.app;
+    this.cleanups = [];
+    this.instance = null;
+    this.settingTab = null;
+  }
+
+  start = async () => {
+    const obsApi = resolveObsidianApi(this.app);
+    const NoticeCtor = obsApi?.Notice || (typeof Notice !== "undefined" ? Notice : null);
+
+    try {
+      const PluginClass = getPluginClass(this.app);
+
+      let cssRegistered = false;
+      if (this.ctx?.registerCss) {
+        try {
+          const cssCleanup = this.ctx.registerCss(MODULE_CSS);
+          if (typeof cssCleanup === "function") this.cleanups.push(cssCleanup);
+          cssRegistered = true;
+        } catch (e) {
+          console.warn(`[${MODULE_ID}] registerCss failed, using style tag fallback:`, e);
+        }
+      }
+
+      if (!cssRegistered && typeof document !== "undefined" && !document.getElementById(CSS_STYLE_ID)) {
+        const styleEl = document.createElement("style");
+        styleEl.id = CSS_STYLE_ID;
+        styleEl.textContent = MODULE_CSS;
+        document.head.appendChild(styleEl);
+        this.cleanups.push(() => {
+          const el = document.getElementById(CSS_STYLE_ID);
+          if (el) el.remove();
+        });
+      }
+
+      const adapter = this.app?.vault?.adapter;
+      const configDir = this.app?.vault?.configDir || ".obsidian";
+      const moduleDataDir = `${configDir}/plugins/sync-engine/module-data/${MODULE_ID}`;
+      const oldDataPath = `${configDir}/plugins/${MODULE_ID}/data.json`;
+      const dataJsonPath = `${moduleDataDir}/data.json`;
+
+      if (adapter) {
+        try {
+          if (!(await adapter.exists(moduleDataDir))) {
+            await adapter.mkdir(moduleDataDir);
+          }
+          if ((await adapter.exists(oldDataPath)) && !(await adapter.exists(dataJsonPath))) {
+            await adapter.write(dataJsonPath, await adapter.read(oldDataPath));
+          }
+        } catch (_) {}
+      }
+
+      const manifest = {
+        id: MODULE_ID,
+        name: "Bases Task Rows",
+        version: "1.0.0",
+        minAppVersion: "1.10.0",
+        dir: moduleDataDir
+      };
+
+      this.instance = new PluginClass(this.app, manifest);
+
+      const origLoadData = typeof this.instance.loadData === "function" ? this.instance.loadData.bind(this.instance) : null;
+      this.instance.loadData = async () => {
+        try {
+          if (adapter && (await adapter.exists(dataJsonPath))) {
+            return JSON.parse(await adapter.read(dataJsonPath));
+          }
+        } catch (e) {
+          console.warn(`[${MODULE_ID}] loadData error:`, e);
+        }
+        if (origLoadData) {
+          try { return (await origLoadData()) || {}; } catch (_) {}
+        }
+        return {};
+      };
+
+      const origSaveData = typeof this.instance.saveData === "function" ? this.instance.saveData.bind(this.instance) : null;
+      this.instance.saveData = async (data) => {
+        try {
+          if (adapter) {
+            if (!(await adapter.exists(moduleDataDir))) await adapter.mkdir(moduleDataDir);
+            await adapter.write(dataJsonPath, JSON.stringify(data, null, 2));
+          }
+        } catch (e) {
+          console.warn(`[${MODULE_ID}] saveData error:`, e);
+        }
+        if (origSaveData) {
+          try { await origSaveData(data); } catch (_) {}
+        }
+      };
+
+      this.instance.addSettingTab = (tab) => {
+        if (!tab.id) tab.id = MODULE_ID;
+        tab.name = manifest.name;
+        this.instance.settingTab = tab;
+        this.settingTab = tab;
+        if (typeof window !== "undefined") {
+          if (!window.__syncEngineModuleSettingTabs__) window.__syncEngineModuleSettingTabs__ = {};
+          window.__syncEngineModuleSettingTabs__[MODULE_ID] = tab;
+        }
+        this.cleanups.push(() => {
+          if (this.instance) this.instance.settingTab = null;
+          this.settingTab = null;
+          if (typeof window !== "undefined" && window.__syncEngineModuleSettingTabs__) {
+            delete window.__syncEngineModuleSettingTabs__[MODULE_ID];
+          }
+        });
+      };
+
+      if (typeof this.instance.load === "function") {
+        await this.instance.load();
+      } else if (typeof this.instance.onload === "function") {
+        await this.instance.onload();
+      }
+    } catch (err) {
+      console.error(`[${MODULE_ID}] Failed to start Sync Engine module:`, err);
+      if (NoticeCtor) new NoticeCtor(`Bases Task Rows module error: ${err?.message || err}`);
+      throw err;
+    }
+  };
+
+  dispose = async () => {
+    if (this.instance) {
+      try {
+        if (typeof this.instance.unload === "function") {
+          await this.instance.unload();
+        } else if (typeof this.instance.onunload === "function") {
+          await this.instance.onunload();
+        }
+      } catch (err) {
+        console.error(`[${MODULE_ID}] Error unloading module:`, err);
+      }
+      this.instance = null;
+    }
+
+    for (const cleanup of this.cleanups) {
+      try { cleanup(); } catch (_) {}
+    }
+    this.cleanups.length = 0;
+  };
+}
