@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.17
+version: 1.0.19
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -80,20 +80,12 @@ const MODULE_CSS = `
 
 .btr-native-quickbar {
   display: flex;
-  flex-direction: column;
-  gap: var(--size-4-2);
-  padding: var(--size-4-2) var(--size-4-3);
-  border-bottom: var(--border-width) solid var(--background-modifier-border);
-  background: var(--background-primary);
-}
-
-.btr-native-quickbar-top {
-  display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: var(--size-4-2);
-  width: 100%;
+  padding: var(--size-4-1) var(--size-4-3);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+  background: var(--background-primary);
 }
 
 .btr-native-pills {
@@ -101,12 +93,27 @@ const MODULE_CSS = `
   flex-wrap: wrap;
   align-items: center;
   gap: var(--size-4-1);
+  flex-shrink: 0;
 }
 
 .btr-native-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  line-height: 1;
+}
+
+.btr-native-pill > span {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+
+.btr-native-pill.is-active {
+  background-color: var(--background-modifier-hover);
+  color: var(--text-accent, var(--interactive-accent));
+  font-weight: var(--font-semibold);
 }
 
 .btr-native-pill-count {
@@ -121,6 +128,7 @@ const MODULE_CSS = `
   align-items: center;
   gap: var(--size-4-2);
   margin-inline-start: auto;
+  flex-shrink: 0;
 }
 
 .btr-native-collapse-slot {
@@ -129,7 +137,9 @@ const MODULE_CSS = `
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap {
-  width: 100%;
+  flex: 1 1 200px;
+  min-width: 180px;
+  width: auto;
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search {
@@ -163,7 +173,9 @@ const MODULE_CSS = `
 .btr-native-bulk-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  line-height: 1;
   --icon-size: var(--icon-xs, 14px);
 }
 
@@ -2329,8 +2341,9 @@ function getPluginClass(app) {
       const handler = (ev) => {
         ev.preventDefault();
         ev.stopImmediatePropagation();
-        if (this.searchOpen && !this.searchQuery) {
+        if (this.searchOpen) {
           this.searchOpen = false;
+          this.searchQuery = "";
           this.render();
           return;
         }
@@ -2733,8 +2746,7 @@ function getPluginClass(app) {
     renderQuickBar(parent, activeStatus, counts, showFullBar = true) {
       const bar = parent.createDiv({ cls: "btr-native-quickbar" });
       if (showFullBar) {
-        const topRow = bar.createDiv({ cls: "btr-native-quickbar-top" });
-        const pills = topRow.createDiv({ cls: "btr-native-pills" });
+        const pills = bar.createDiv({ cls: "btr-native-pills" });
 
         const statusDefs = [
           { id: "open", label: "Open" },
@@ -2747,62 +2759,73 @@ function getPluginClass(app) {
 
         for (const st of statusDefs) {
           const isActive = activeStatus === st.id;
-          const btn = pills.createEl("button", {
-            type: "button",
-            cls: isActive ? "mod-cta btr-native-pill is-active" : "btr-native-pill"
+          const btn = pills.createDiv({
+            cls: isActive ? "text-icon-button btr-native-pill is-active" : "text-icon-button btr-native-pill",
+            attr: { role: "button", tabindex: "0", "aria-pressed": String(isActive) }
           });
           btn.dataset.status = st.id;
           btn.createSpan({ text: st.label });
           btn.createSpan({ cls: "btr-native-pill-count", text: String(counts[st.id] ?? 0) });
-          btn.addEventListener("click", () => {
+          const activateStatus = () => {
             this.statusOverride = st.id;
             this.config?.set("status", st.id);
             this.render();
+          };
+          btn.addEventListener("click", activateStatus);
+          btn.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              activateStatus();
+            }
           });
         }
-
-        const right = topRow.createDiv({ cls: "btr-native-quickbar-right" });
-        right.createSpan({ cls: "btr-native-collapse-slot" });
-        right.createSpan({ cls: "btr-native-meta-count" });
       }
 
-      const searchWrap = bar.createDiv({ cls: "search-input-container btr-native-search-wrap" });
-      const input = searchWrap.createEl("input", {
-        type: "search",
-        cls: "btr-native-search",
-        attr: { placeholder: "Search tasks, #tags, notes...", "aria-label": "Search tasks", spellcheck: "false" }
-      });
-      input.value = this.searchQuery;
-      input.addEventListener("input", () => {
-        this.searchQuery = input.value;
-        this.render();
-      });
-      input.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") {
-          this.searchQuery = "";
-          this.searchOpen = false;
-          this.render();
-        }
-      });
-
-      if (this.searchQuery || !showFullBar) {
-        const clr = searchWrap.createDiv({
-          cls: "search-input-clear-button",
-          attr: { "aria-label": "Clear search", role: "button", tabindex: "0" }
+      if (this.searchOpen || this.searchQuery) {
+        const searchWrap = bar.createDiv({ cls: "search-input-container btr-native-search-wrap" });
+        const input = searchWrap.createEl("input", {
+          type: "search",
+          cls: "btr-native-search",
+          attr: { placeholder: "Search tasks, #tags, notes...", "aria-label": "Search tasks", spellcheck: "false" }
         });
-        applyObsidianTooltip(clr, "Clear search");
-        const onClear = () => {
-          this.searchQuery = "";
-          if (!showFullBar) this.searchOpen = false;
+        input.value = this.searchQuery;
+        input.addEventListener("input", () => {
+          this.searchQuery = input.value;
           this.render();
-        };
-        clr.addEventListener("click", onClear);
-        clr.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onClear();
+        });
+        input.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") {
+            this.searchQuery = "";
+            this.searchOpen = false;
+            this.render();
           }
         });
+
+        if (this.searchQuery) {
+          const clr = searchWrap.createDiv({
+            cls: "search-input-clear-button",
+            attr: { "aria-label": "Clear search", role: "button", tabindex: "0" }
+          });
+          applyObsidianTooltip(clr, "Clear search");
+          const onClear = () => {
+            this.searchQuery = "";
+            this.render();
+            this.rootEl.querySelector(".btr-native-search")?.focus();
+          };
+          clr.addEventListener("click", onClear);
+          clr.addEventListener("keydown", (e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onClear();
+            }
+          });
+        }
+      }
+
+      if (showFullBar) {
+        const right = bar.createDiv({ cls: "btr-native-quickbar-right" });
+        right.createSpan({ cls: "btr-native-collapse-slot" });
+        right.createSpan({ cls: "btr-native-meta-count" });
       }
     }
 
@@ -3944,7 +3967,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.17",
+        version: "1.0.19",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
