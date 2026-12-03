@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.16
+version: 1.0.17
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -80,68 +80,44 @@ const MODULE_CSS = `
 
 .btr-native-quickbar {
   display: flex;
+  flex-direction: column;
+  gap: var(--size-4-2);
+  padding: var(--size-4-2) var(--size-4-3);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+  background: var(--background-primary);
+}
+
+.btr-native-quickbar-top {
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--size-4-2);
-  padding: var(--size-4-1) var(--size-4-3);
-  border-bottom: var(--border-width) solid var(--background-modifier-border);
-  background: var(--background-primary);
+  width: 100%;
 }
 
 .btr-native-pills {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: var(--size-4-1);
 }
 
 .btr-native-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  box-sizing: border-box;
-  height: 26px;
-  min-height: 26px;
-  padding: 0 9px;
-  margin: 0;
-  border-radius: var(--clickable-icon-radius, var(--radius-s));
-  border: var(--border-width) solid transparent;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: var(--font-interface);
-  font-size: var(--font-ui-smaller);
-  font-weight: var(--font-medium);
-  line-height: 1;
-  cursor: pointer;
-  box-shadow: none;
-}
-
-.btr-native-pill:hover {
-  background: var(--background-modifier-hover);
-  color: var(--text-normal);
-}
-
-.btr-native-pill.is-active {
-  background: var(--background-modifier-hover);
-  border-color: var(--background-modifier-border);
-  color: var(--text-normal);
-  font-weight: var(--font-semibold);
+  gap: 6px;
 }
 
 .btr-native-pill-count {
-  font-size: 0.85em;
-  color: var(--text-faint);
+  font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
-}
-
-.btr-native-pill.is-active .btr-native-pill-count {
-  color: var(--text-muted);
+  color: inherit;
+  opacity: 0.72;
 }
 
 .btr-native-quickbar-right {
-  display: flex;
-  flex-wrap: wrap;
+  display: inline-flex;
   align-items: center;
   gap: var(--size-4-2);
   margin-inline-start: auto;
@@ -152,81 +128,12 @@ const MODULE_CSS = `
   align-items: center;
 }
 
-.btr-native-collapse-btn {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--text-muted);
+.btr-native-view .search-input-container.btr-native-search-wrap {
+  width: 100%;
 }
 
-.btr-native-collapse-btn:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
-}
-
-.btr-native-search-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  margin: 0;
-}
-
-.btr-native-view input.btr-native-search {
-  box-sizing: border-box;
-  height: 30px;
-  min-height: 30px;
-  max-height: 30px;
-  width: 260px;
-  min-width: 200px;
-  max-width: 340px;
-  padding: 0 28px 0 10px;
-  margin: 0;
-  font-family: var(--font-interface);
-  font-size: var(--font-ui-small);
-  line-height: 28px;
-  color: var(--text-normal);
-  background: var(--background-modifier-form-field);
-  border: var(--border-width) solid var(--background-modifier-border);
-  border-radius: var(--input-radius, var(--radius-s));
-  background-image: none;
-  box-shadow: none;
-}
-
-.btr-native-view input.btr-native-search:focus {
-  border-color: var(--background-modifier-border-focus);
-  box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
-  outline: none;
-}
-
-.btr-native-view input.btr-native-search::-webkit-search-cancel-button {
-  -webkit-appearance: none;
-  appearance: none;
-}
-
-.btr-native-search-clear {
-  position: absolute;
-  inset-inline-end: 5px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  min-height: 16px;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  background: transparent;
-  color: var(--text-faint);
-  cursor: pointer;
-  box-shadow: none;
-  --icon-size: 12px;
-}
-
-.btr-native-search-clear:hover {
-  color: var(--text-normal);
+.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search {
+  width: 100%;
 }
 
 .btr-native-meta-count {
@@ -256,15 +163,8 @@ const MODULE_CSS = `
 .btr-native-bulk-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  box-sizing: border-box;
-  height: 26px;
-  min-height: 26px;
-  padding: 0 10px;
-  font-family: var(--font-interface);
-  font-size: var(--font-ui-smaller);
-  border-radius: var(--button-radius, var(--radius-s));
-  --icon-size: 13px;
+  gap: 6px;
+  --icon-size: var(--icon-xs, 14px);
 }
 
 .btr-native-scroll {
@@ -2833,7 +2733,8 @@ function getPluginClass(app) {
     renderQuickBar(parent, activeStatus, counts, showFullBar = true) {
       const bar = parent.createDiv({ cls: "btr-native-quickbar" });
       if (showFullBar) {
-        const pills = bar.createDiv({ cls: "btr-native-pills" });
+        const topRow = bar.createDiv({ cls: "btr-native-quickbar-top" });
+        const pills = topRow.createDiv({ cls: "btr-native-pills" });
 
         const statusDefs = [
           { id: "open", label: "Open" },
@@ -2845,9 +2746,10 @@ function getPluginClass(app) {
         ];
 
         for (const st of statusDefs) {
+          const isActive = activeStatus === st.id;
           const btn = pills.createEl("button", {
             type: "button",
-            cls: `btr-native-pill${activeStatus === st.id ? " is-active" : ""}`
+            cls: isActive ? "mod-cta btr-native-pill is-active" : "btr-native-pill"
           });
           btn.dataset.status = st.id;
           btn.createSpan({ text: st.label });
@@ -2858,14 +2760,17 @@ function getPluginClass(app) {
             this.render();
           });
         }
+
+        const right = topRow.createDiv({ cls: "btr-native-quickbar-right" });
+        right.createSpan({ cls: "btr-native-collapse-slot" });
+        right.createSpan({ cls: "btr-native-meta-count" });
       }
 
-      const right = bar.createDiv({ cls: "btr-native-quickbar-right" });
-      const searchWrap = right.createDiv({ cls: "btr-native-search-wrap" });
+      const searchWrap = bar.createDiv({ cls: "search-input-container btr-native-search-wrap" });
       const input = searchWrap.createEl("input", {
         type: "search",
         cls: "btr-native-search",
-        attr: { placeholder: "Search tasks, #tags, notes...", "aria-label": "Search tasks" }
+        attr: { placeholder: "Search tasks, #tags, notes...", "aria-label": "Search tasks", spellcheck: "false" }
       });
       input.value = this.searchQuery;
       input.addEventListener("input", () => {
@@ -2881,22 +2786,24 @@ function getPluginClass(app) {
       });
 
       if (this.searchQuery || !showFullBar) {
-        const clr = searchWrap.createEl("button", {
-          type: "button",
-          cls: "clickable-icon btr-native-search-clear",
-          attr: { "aria-label": "Clear search" }
+        const clr = searchWrap.createDiv({
+          cls: "search-input-clear-button",
+          attr: { "aria-label": "Clear search", role: "button", tabindex: "0" }
         });
-        setIcon(clr, "x");
         applyObsidianTooltip(clr, "Clear search");
-        clr.addEventListener("click", () => {
+        const onClear = () => {
           this.searchQuery = "";
           if (!showFullBar) this.searchOpen = false;
           this.render();
+        };
+        clr.addEventListener("click", onClear);
+        clr.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onClear();
+          }
         });
       }
-
-      right.createSpan({ cls: "btr-native-collapse-slot" });
-      right.createSpan({ cls: "btr-native-meta-count" });
     }
 
     renderGroupProgress(container, prog, today, { showOverdueCol = false, showNextCol = false } = {}) {
@@ -4037,7 +3944,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.16",
+        version: "1.0.17",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
