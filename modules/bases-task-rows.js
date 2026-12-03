@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.19
+version: 1.0.20
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -92,35 +92,21 @@ const MODULE_CSS = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--size-4-1);
+  column-gap: var(--size-2-2);
   flex-shrink: 0;
 }
 
 .btr-native-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  line-height: 1;
-}
-
-.btr-native-pill > span {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-}
-
-.btr-native-pill.is-active {
-  background-color: var(--background-modifier-hover);
-  color: var(--text-accent, var(--interactive-accent));
-  font-weight: var(--font-semibold);
+  margin: 2px;
 }
 
 .btr-native-pill-count {
+  padding: 0;
+  padding-inline-end: var(--size-2-1);
   font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
   color: inherit;
-  opacity: 0.72;
+  opacity: 0.61;
 }
 
 .btr-native-quickbar-right {
@@ -2764,7 +2750,7 @@ function getPluginClass(app) {
             attr: { role: "button", tabindex: "0", "aria-pressed": String(isActive) }
           });
           btn.dataset.status = st.id;
-          btn.createSpan({ text: st.label });
+          btn.createSpan({ cls: "text-button-label", text: st.label });
           btn.createSpan({ cls: "btr-native-pill-count", text: String(counts[st.id] ?? 0) });
           const activateStatus = () => {
             this.statusOverride = st.id;
@@ -3967,7 +3953,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.19",
+        version: "1.0.20",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
