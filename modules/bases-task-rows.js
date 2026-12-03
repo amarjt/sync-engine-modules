@@ -1,8 +1,8 @@
 /*!
 name: Bases Task Rows
 icon: list-checks
-description: Native Obsidian Bases views for inline checklist tasks and per-note task progress — integrates with Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.10
+description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
+version: 1.0.12
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -47,7 +47,6 @@ function resolveObsidianApi(app) {
 
 const MODULE_ID = "bases-task-rows";
 const VIEW_TYPE_ROWS = "task-rows";
-const VIEW_TYPE_PROGRESS = "task-progress";
 const CSS_STYLE_ID = "sync-engine-bases-task-rows-css";
 
 const DEFAULT_SETTINGS = {
@@ -146,6 +145,23 @@ const MODULE_CSS = `
   align-items: center;
   gap: var(--size-4-2);
   margin-inline-start: auto;
+}
+
+.btr-native-collapse-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.btr-native-collapse-btn {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--text-muted);
+}
+
+.btr-native-collapse-btn:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
 }
 
 .btr-native-search-wrap {
@@ -267,6 +283,8 @@ const MODULE_CSS = `
   top: 0;
   z-index: 2;
   text-align: start;
+  vertical-align: middle;
+  line-height: 1.4;
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium);
   color: var(--text-muted);
@@ -289,6 +307,7 @@ const MODULE_CSS = `
 .btr-native-th-inner {
   display: inline-flex;
   align-items: center;
+  vertical-align: middle;
   gap: 4px;
 }
 
@@ -317,21 +336,25 @@ const MODULE_CSS = `
   color: var(--text-normal);
 }
 
+.btr-native-table th.btr-native-col-select,
 .btr-native-col-select {
   width: 26px;
   min-width: 26px;
   padding-inline: 5px;
   text-align: center;
+  vertical-align: middle;
   white-space: nowrap;
   border-inline-end: var(--border-width) solid var(--background-modifier-border);
   background: color-mix(in srgb, var(--background-secondary) 45%, transparent);
 }
 
+.btr-native-table th.btr-native-col-done,
 .btr-native-col-done {
   width: 32px;
   min-width: 32px;
   padding-inline: 10px 4px;
   text-align: center;
+  vertical-align: middle;
   white-space: nowrap;
 }
 
@@ -339,6 +362,8 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  vertical-align: middle;
+  line-height: 0;
   color: var(--text-faint);
   --icon-size: 13px;
 }
@@ -437,6 +462,12 @@ const MODULE_CSS = `
   min-width: 0;
   overflow-wrap: anywhere;
   line-height: 1.4;
+  cursor: pointer;
+}
+
+.btr-native-task-md:hover {
+  color: var(--link-color, var(--text-accent));
+  text-decoration: underline;
 }
 
 .btr-native-task-md p {
@@ -455,6 +486,12 @@ const MODULE_CSS = `
 .btr-native-row.is-cancelled .btr-native-task-md {
   color: var(--text-faint);
   text-decoration: line-through;
+}
+
+.btr-native-row.is-done .btr-native-task-md:hover,
+.btr-native-row.is-cancelled .btr-native-task-md:hover {
+  color: var(--text-muted);
+  text-decoration: line-through underline;
 }
 
 .btr-native-task-edit-input {
@@ -479,16 +516,24 @@ const MODULE_CSS = `
   outline: none;
 }
 
-.btr-native-open-btn {
+.btr-native-task-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.btr-native-row-action-btn {
   opacity: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 20px;
   height: 20px;
+  min-height: 20px;
   padding: 0;
   border: 0;
-  border-radius: var(--radius-s);
+  border-radius: var(--clickable-icon-radius, var(--radius-s));
   background: transparent;
   color: var(--text-faint);
   cursor: pointer;
@@ -497,12 +542,12 @@ const MODULE_CSS = `
   box-shadow: none;
 }
 
-.btr-native-row:hover .btr-native-open-btn,
-.btr-native-open-btn:focus-visible {
+.btr-native-row:hover .btr-native-row-action-btn,
+.btr-native-row-action-btn:focus-visible {
   opacity: 1;
 }
 
-.btr-native-open-btn:hover {
+.btr-native-row-action-btn:hover {
   background: var(--background-modifier-hover);
   color: var(--text-normal);
 }
@@ -510,7 +555,9 @@ const MODULE_CSS = `
 .btr-native-col-date {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  min-width: 96px;
+  width: 122px;
+  min-width: 122px;
+  max-width: 122px;
 }
 
 .btr-native-editable {
@@ -556,22 +603,24 @@ const MODULE_CSS = `
 }
 
 .btr-native-date-editor {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  display: block;
+  width: 100%;
 }
 
 .btr-native-view input.btr-native-date-input {
   box-sizing: border-box;
-  height: 26px;
-  min-height: 26px;
-  max-height: 26px;
-  padding: 0 6px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  min-height: 24px;
+  max-height: 24px;
+  padding: 0 4px;
   margin: 0;
   font-family: var(--font-interface);
   font-size: var(--font-ui-smaller);
   font-variant-numeric: tabular-nums;
-  line-height: 24px;
+  line-height: 22px;
   color: var(--text-normal);
   background: var(--background-modifier-form-field);
   border: var(--border-width) solid var(--background-modifier-border);
@@ -583,29 +632,6 @@ const MODULE_CSS = `
   border-color: var(--background-modifier-border-focus);
   box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
   outline: none;
-}
-
-.btr-native-date-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  width: 24px;
-  height: 24px;
-  min-height: 24px;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--icon-color, var(--text-muted));
-  border-radius: var(--clickable-icon-radius, var(--radius-s));
-  --icon-size: 14px;
-}
-
-.btr-native-date-btn:hover {
-  background: var(--background-modifier-hover);
-  color: var(--icon-color-hover, var(--text-normal));
 }
 
 .btr-native-prio-pill {
@@ -665,6 +691,17 @@ const MODULE_CSS = `
   text-overflow: ellipsis;
 }
 
+.btr-native-note-link {
+  color: var(--text-normal);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btr-native-note-link:hover {
+  color: var(--link-color, var(--text-accent));
+  text-decoration: underline;
+}
+
 .btr-native-col-prop .bases-rendered-value,
 .btr-native-col-prop .multi-select-container {
   display: inline-flex;
@@ -711,6 +748,76 @@ const MODULE_CSS = `
   text-decoration: underline;
 }
 
+.btr-native-group-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  width: 100%;
+}
+
+.btr-native-group-main {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.btr-native-group-stats {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-inline-start: auto;
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-normal);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.btr-native-group-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btr-native-group-bar {
+  width: 72px;
+  height: 6px;
+  border-radius: 999px;
+  accent-color: var(--interactive-accent);
+}
+
+.btr-native-group-pct {
+  font-weight: var(--font-medium);
+  color: var(--text-normal);
+}
+
+.btr-native-group-stat {
+  white-space: nowrap;
+}
+
+.btr-native-group-stat.is-overdue {
+  color: var(--text-error);
+  font-weight: var(--font-medium);
+}
+
+.btr-native-group-stat.is-complete {
+  color: var(--color-green, var(--text-success));
+  font-weight: var(--font-medium);
+}
+
+.btr-native-group-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.btr-native-group-next-lbl {
+  color: var(--text-faint);
+}
+
 .btr-native-base-group-row {
   cursor: pointer;
 }
@@ -734,45 +841,6 @@ const MODULE_CSS = `
   padding: var(--size-4-6) var(--size-4-4);
   text-align: center;
   color: var(--text-muted);
-}
-
-/* Task Progress View */
-.btp-native-table .btp-native-num {
-  text-align: end;
-  width: 1px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.btp-native-row {
-  cursor: pointer;
-}
-
-.btp-native-progress-wrap {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 130px;
-}
-
-.btp-native-bar {
-  width: 78px;
-  height: 6px;
-  border-radius: 999px;
-  accent-color: var(--interactive-accent);
-}
-
-.btp-native-pct {
-  font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
-  font-size: var(--font-ui-smaller);
-}
-
-.btp-native-next {
-  max-width: 320px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 `;
 
@@ -1642,7 +1710,7 @@ function getPluginClass(app) {
         type: "dropdown",
         key: "taskGroupBy",
         displayName: "Group tasks by",
-        default: "none",
+        default: "note",
         options: {
           none: "No task groups",
           note: "Note",
@@ -1717,15 +1785,19 @@ function getPluginClass(app) {
       this.nativeGroupBtn = null;
       this.nativeGroupClickHandler = null;
       this._allowNativeGroupClick = false;
+      this.nativeSortBtn = null;
+      this.nativeSortClickHandler = null;
+      this._allowNativeSortClick = false;
       this.statusOverride = null;
       this.groupOverride = null;
+      this.sortOverride = null;
+      this.sortDescOverride = null;
       this.hasLoadedOnce = false;
       this.reloadTimer = null;
       this.generation = 0;
 
       this.rootEl.addEventListener("change", (ev) => this.handleChange(ev));
       this.rootEl.addEventListener("click", (ev) => this.handleClick(ev));
-      this.rootEl.addEventListener("dblclick", (ev) => this.handleDblClick(ev));
       this.rootEl.addEventListener("contextmenu", (ev) => this.handleContextMenu(ev));
     }
 
@@ -1754,6 +1826,7 @@ function getPluginClass(app) {
       }
       this.setupNativeSearchBridge();
       this.setupNativeGroupBridge();
+      this.setupNativeSortBridge();
       if (this.data) {
         this.scheduleReload(0);
       }
@@ -1773,6 +1846,12 @@ function getPluginClass(app) {
       }
       this.nativeGroupBtn = null;
       this.nativeGroupClickHandler = null;
+      if (this.nativeSortBtn && this.nativeSortClickHandler) {
+        this.nativeSortBtn.removeEventListener("click", this.nativeSortClickHandler, true);
+        this.nativeSortBtn.classList.remove("is-active");
+      }
+      this.nativeSortBtn = null;
+      this.nativeSortClickHandler = null;
       if (this.reloadTimer !== null) {
         window.clearTimeout(this.reloadTimer);
         this.reloadTimer = null;
@@ -1782,76 +1861,44 @@ function getPluginClass(app) {
 
     currentTaskGroupBy() {
       const validGroups = { none: 1, note: 1, heading: 1, tag: 1, dueBucket: 1, priority: 1, status: 1 };
-      const legacyGroup = this.getOpt("group", { none: 1, note: 1, heading: 1, tag: 1, date: 1 }, "none");
+      const legacyGroup = this.getOpt("group", { none: 1, note: 1, heading: 1, tag: 1, date: 1 }, "note");
       const mappedLegacy = legacyGroup === "date" ? "dueBucket" : legacyGroup;
       const configuredGroup = this.getOpt("taskGroupBy", validGroups, mappedLegacy);
       return this.groupOverride ?? configuredGroup;
     }
 
-    setupNativeGroupBridge() {
-      const basesRoot = this.rootEl.closest(".bases-view")?.parentElement;
-      const btn = basesRoot?.querySelector(".bases-toolbar-group-menu :is([role=button], .text-icon-button, button)");
-      const hasNativeGroup = this.baseBuckets.length > 1 || (this.baseBuckets.length === 1 && this.baseBuckets[0].hasKey);
-      const isActive = this.currentTaskGroupBy() !== "none" || hasNativeGroup;
+    currentTaskSort() {
+      const validSorts = { due: 1, scheduled: 1, priority: 1, text: 1, note: 1, heading: 1, file: 1 };
+      const legacySort = this.getOpt("rowSort", validSorts, "due");
+      return this.sortOverride ?? this.getOpt("taskSort", validSorts, legacySort);
+    }
 
-      if (!btn || this.nativeGroupBtn === btn) {
-        if (this.nativeGroupBtn) {
-          this.nativeGroupBtn.classList.toggle("is-active", isActive);
+    currentTaskSortDesc() {
+      if (this.sortDescOverride !== null) return this.sortDescOverride;
+      return this.getFlag("taskSortDesc", this.getFlag("descending", false));
+    }
+
+    setupNativeMenuBridge({ selector, btnKey, handlerKey, allowKey, isActive, buildMenu }) {
+      const basesRoot = this.rootEl.closest(".bases-view")?.parentElement;
+      const btn = basesRoot?.querySelector(selector);
+      if (!btn || this[btnKey] === btn) {
+        if (this[btnKey]) {
+          this[btnKey].classList.toggle("is-active", isActive);
         }
         return;
       }
 
-      if (this.nativeGroupBtn && this.nativeGroupClickHandler) {
-        this.nativeGroupBtn.removeEventListener("click", this.nativeGroupClickHandler, true);
+      if (this[btnKey] && this[handlerKey]) {
+        this[btnKey].removeEventListener("click", this[handlerKey], true);
       }
 
       const handler = (ev) => {
-        if (this._allowNativeGroupClick) return;
+        if (this[allowKey]) return;
         ev.preventDefault();
         ev.stopImmediatePropagation();
 
-        const currentGroup = this.currentTaskGroupBy();
         const menu = new Menu();
-
-        const groupOpts = [
-          ["none", "No task groups", "list"],
-          ["note", "Group tasks by: Note", "file-text"],
-          ["heading", "Group tasks by: Heading", "heading"],
-          ["tag", "Group tasks by: Tag", "tag"],
-          ["dueBucket", "Group tasks by: Due bucket", "calendar"],
-          ["priority", "Group tasks by: Priority", "flag"],
-          ["status", "Group tasks by: Status", "check-circle"]
-        ];
-
-        for (const [val, label, icon] of groupOpts) {
-          menu.addItem((item) =>
-            item
-              .setTitle(label)
-              .setIcon(icon)
-              .setChecked(currentGroup === val)
-              .onClick(() => {
-                this.groupOverride = val;
-                this.config?.set("taskGroupBy", val);
-                this.setupNativeGroupBridge();
-                this.render();
-              })
-          );
-        }
-
-        menu.addSeparator();
-        menu.addItem((item) =>
-          item
-            .setTitle("Group notes by property (Bases)...")
-            .setIcon("sliders-horizontal")
-            .onClick(() => {
-              this._allowNativeGroupClick = true;
-              try {
-                btn.click();
-              } finally {
-                this._allowNativeGroupClick = false;
-              }
-            })
-        );
+        buildMenu(menu, btn);
 
         const rect = btn.getBoundingClientRect();
         if (rect.width > 0 || rect.height > 0) {
@@ -1862,9 +1909,126 @@ function getPluginClass(app) {
       };
 
       btn.addEventListener("click", handler, true);
-      this.nativeGroupBtn = btn;
-      this.nativeGroupClickHandler = handler;
+      this[btnKey] = btn;
+      this[handlerKey] = handler;
       btn.classList.toggle("is-active", isActive);
+    }
+
+    triggerNativeToolbarButton(btn, allowKey) {
+      this[allowKey] = true;
+      try {
+        btn.click();
+      } finally {
+        this[allowKey] = false;
+      }
+    }
+
+    setupNativeGroupBridge() {
+      const hasNativeGroup = this.baseBuckets.length > 1 || (this.baseBuckets.length === 1 && this.baseBuckets[0].hasKey);
+      this.setupNativeMenuBridge({
+        selector: ".bases-toolbar-group-menu :is([role=button], .text-icon-button, button)",
+        btnKey: "nativeGroupBtn",
+        handlerKey: "nativeGroupClickHandler",
+        allowKey: "_allowNativeGroupClick",
+        isActive: this.currentTaskGroupBy() !== "none" || hasNativeGroup,
+        buildMenu: (menu, btn) => {
+          const currentGroup = this.currentTaskGroupBy();
+          const groupOpts = [
+            ["none", "No task groups", "list"],
+            ["note", "Group tasks by: Note", "file-text"],
+            ["heading", "Group tasks by: Heading", "heading"],
+            ["tag", "Group tasks by: Tag", "tag"],
+            ["dueBucket", "Group tasks by: Due bucket", "calendar"],
+            ["priority", "Group tasks by: Priority", "flag"],
+            ["status", "Group tasks by: Status", "check-circle"]
+          ];
+          for (const [val, label, icon] of groupOpts) {
+            menu.addItem((item) =>
+              item
+                .setTitle(label)
+                .setIcon(icon)
+                .setChecked(currentGroup === val)
+                .onClick(() => {
+                  this.groupOverride = val;
+                  this.config?.set("taskGroupBy", val);
+                  this.setupNativeGroupBridge();
+                  this.render();
+                })
+            );
+          }
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("Group notes by property (Bases)...")
+              .setIcon("sliders-horizontal")
+              .onClick(() => this.triggerNativeToolbarButton(btn, "_allowNativeGroupClick"))
+          );
+        }
+      });
+    }
+
+    setupNativeSortBridge() {
+      const currentSort = this.currentTaskSort();
+      const sortDesc = this.currentTaskSortDesc();
+      const hasNativeSort = Array.isArray(this.config?.getSort?.()) && this.config.getSort().length > 0;
+      this.setupNativeMenuBridge({
+        selector: ".bases-toolbar-sort-menu :is([role=button], .text-icon-button, button)",
+        btnKey: "nativeSortBtn",
+        handlerKey: "nativeSortClickHandler",
+        allowKey: "_allowNativeSortClick",
+        isActive: currentSort !== "due" || sortDesc || hasNativeSort,
+        buildMenu: (menu, btn) => {
+          const activeSort = this.currentTaskSort();
+          const activeDesc = this.currentTaskSortDesc();
+          const sortOpts = [
+            ["due", "Sort tasks by: Due date", "calendar"],
+            ["scheduled", "Sort tasks by: Scheduled date", "calendar-clock"],
+            ["priority", "Sort tasks by: Priority", "flag"],
+            ["text", "Sort tasks by: Task text", "type"],
+            ["note", "Sort tasks by: Note name", "file-text"],
+            ["heading", "Sort tasks by: Heading", "heading"],
+            ["file", "Sort tasks by: Order in note", "list-ordered"]
+          ];
+          for (const [val, label, icon] of sortOpts) {
+            menu.addItem((item) =>
+              item
+                .setTitle(label)
+                .setIcon(icon)
+                .setChecked(activeSort === val)
+                .onClick(() => {
+                  const nextDesc = activeSort === val ? !activeDesc : val === "priority";
+                  this.sortOverride = val;
+                  this.sortDescOverride = nextDesc;
+                  this.config?.set("taskSort", val);
+                  this.config?.set("taskSortDesc", nextDesc);
+                  this.setupNativeSortBridge();
+                  this.render();
+                })
+            );
+          }
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("Sort descending")
+              .setIcon("arrow-up-down")
+              .setChecked(activeDesc)
+              .onClick(() => {
+                const nextDesc = !activeDesc;
+                this.sortDescOverride = nextDesc;
+                this.config?.set("taskSortDesc", nextDesc);
+                this.setupNativeSortBridge();
+                this.render();
+              })
+          );
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("Sort notes by property (Bases)...")
+              .setIcon("sliders-horizontal")
+              .onClick(() => this.triggerNativeToolbarButton(btn, "_allowNativeSortClick"))
+          );
+        }
+      });
     }
 
     setupNativeSearchBridge() {
@@ -2005,8 +2169,8 @@ function getPluginClass(app) {
       const configuredStatus = this.getOpt("status", { open: 1, done: 1, today: 1, week: 1, overdue: 1, all: 1 }, "open");
       const activeStatus = this.statusOverride ?? configuredStatus;
       const taskGroupBy = this.currentTaskGroupBy();
-      const sortKey = this.getOpt("taskSort", { due: 1, scheduled: 1, priority: 1, text: 1, note: 1, heading: 1, file: 1 }, this.getOpt("rowSort", null, "due"));
-      const sortDesc = this.getFlag("taskSortDesc", this.getFlag("descending", false));
+      const sortKey = this.currentTaskSort();
+      const sortDesc = this.currentTaskSortDesc();
       const useMarkdown = this.getFlag("renderMarkdown", this.plugin.settings.renderMarkdown);
 
       const cols = {
@@ -2091,7 +2255,28 @@ function getPluginClass(app) {
 
       const tbody = table.createEl("tbody");
       const newShownIds = [];
+      const visibleGroupIds = [];
       let totalMatched = 0;
+
+      // Aggregate per-note task progress across all tasks in each note (independent of Open/Today filter)
+      const noteInfosByPath = new Map();
+      if (taskGroupBy === "note") {
+        for (const r of this.byId.values()) {
+          let list = noteInfosByPath.get(r.path);
+          if (!list) {
+            list = [];
+            noteInfosByPath.set(r.path, list);
+          }
+          list.push(r.info);
+        }
+      }
+      const noteProgressCache = new Map();
+      const getNoteProgress = (path) => {
+        if (!noteProgressCache.has(path)) {
+          noteProgressCache.set(path, computeNoteProgress(noteInfosByPath.get(path) ?? [], today));
+        }
+        return noteProgressCache.get(path);
+      };
 
       const hasNativeGrouping = this.baseBuckets.length > 1 || (this.baseBuckets.length === 1 && this.baseBuckets[0].hasKey);
 
@@ -2109,6 +2294,7 @@ function getPluginClass(app) {
         const baseCollapsed = hasNativeGrouping && this.collapsedGroups.has(baseGroupId);
 
         if (hasNativeGrouping) {
+          visibleGroupIds.push(baseGroupId);
           const baseGrpTr = tbody.createEl("tr", { cls: "btr-native-base-group-row" });
           baseGrpTr.dataset.groupToggle = baseGroupId;
           const baseGrpTd = baseGrpTr.createEl("td", { attr: { colspan: String(totalCols) } });
@@ -2135,31 +2321,40 @@ function getPluginClass(app) {
           const taskGroupId = `${baseGroupId}|task:${taskGroupBy}:${tGroup.key}`;
           const taskCollapsed = taskGroupBy !== "none" && this.collapsedGroups.has(taskGroupId);
           if (taskGroupBy !== "none") {
+            visibleGroupIds.push(taskGroupId);
             const grpTr = tbody.createEl("tr", { cls: "btr-native-group-row" });
             grpTr.dataset.groupToggle = taskGroupId;
             const grpTd = grpTr.createEl("td", { attr: { colspan: String(totalCols) } });
-            const chev = grpTd.createSpan({ cls: "btr-native-group-chevron" });
+            const inner = grpTd.createDiv({ cls: "btr-native-group-inner" });
+            const main = inner.createDiv({ cls: "btr-native-group-main" });
+            const chev = main.createSpan({ cls: "btr-native-group-chevron" });
             setIcon(chev, taskCollapsed ? "chevron-right" : "chevron-down");
             const firstRow = tGroup.rows[0];
             if (taskGroupBy === "note" && firstRow?.path) {
-              const link = grpTd.createEl("a", {
+              const link = main.createEl("a", {
                 cls: "internal-link btr-native-group-link",
                 text: tGroup.label,
                 href: firstRow.path
               });
               link.setAttribute("data-href", firstRow.path);
+              main.createSpan({ cls: "btr-native-group-badge", text: String(tGroup.rows.length) });
+              const prog = getNoteProgress(firstRow.path);
+              if (prog.total > 0) {
+                this.renderGroupProgress(inner, prog, today);
+              }
             } else if (taskGroupBy === "heading" && firstRow?.path) {
-              const link = grpTd.createEl("a", {
+              const link = main.createEl("a", {
                 cls: "internal-link btr-native-group-link",
                 text: firstRow.note,
                 href: firstRow.path
               });
               link.setAttribute("data-href", firstRow.path);
-              grpTd.createSpan({ text: firstRow.heading ? ` \u203A ${firstRow.heading}` : " (No heading)" });
+              main.createSpan({ text: firstRow.heading ? ` \u203A ${firstRow.heading}` : " (No heading)" });
+              main.createSpan({ cls: "btr-native-group-badge", text: String(tGroup.rows.length) });
             } else {
-              grpTd.createSpan({ text: tGroup.label });
+              main.createSpan({ text: tGroup.label });
+              main.createSpan({ cls: "btr-native-group-badge", text: String(tGroup.rows.length) });
             }
-            grpTd.createSpan({ cls: "btr-native-group-badge", text: String(tGroup.rows.length) });
           }
           if (taskCollapsed) continue;
           for (const row of tGroup.rows) {
@@ -2180,6 +2375,26 @@ function getPluginClass(app) {
         });
       }
 
+      const collapseSlot = frag.querySelector(".btr-native-collapse-slot");
+      if (collapseSlot && visibleGroupIds.length > 0) {
+        const allCollapsed = visibleGroupIds.every((id) => this.collapsedGroups.has(id));
+        const toggleBtn = collapseSlot.createEl("button", {
+          type: "button",
+          cls: "clickable-icon btr-native-collapse-btn",
+          attr: { "aria-label": allCollapsed ? "Expand all groups" : "Collapse all groups" }
+        });
+        setIcon(toggleBtn, allCollapsed ? "chevrons-up-down" : "chevrons-down-up");
+        applyObsidianTooltip(toggleBtn, allCollapsed ? "Expand all groups" : "Collapse all groups");
+        toggleBtn.addEventListener("click", () => {
+          if (allCollapsed) {
+            this.collapsedGroups.clear();
+          } else {
+            for (const gid of visibleGroupIds) this.collapsedGroups.add(gid);
+          }
+          this.render();
+        });
+      }
+
       // Update count in quickbar if present
       const countEl = frag.querySelector(".btr-native-meta-count");
       if (countEl) {
@@ -2190,6 +2405,7 @@ function getPluginClass(app) {
       this.syncSelectAllCheckbox();
       this.setupNativeSearchBridge();
       this.setupNativeGroupBridge();
+      this.setupNativeSortBridge();
 
       if (searchInputActive) {
         const input = this.rootEl.querySelector(".btr-native-search");
@@ -2266,7 +2482,41 @@ function getPluginClass(app) {
         });
       }
 
+      right.createSpan({ cls: "btr-native-collapse-slot" });
       right.createSpan({ cls: "btr-native-meta-count" });
+    }
+
+    renderGroupProgress(container, prog, today) {
+      const stats = container.createDiv({ cls: "btr-native-group-stats" });
+      if (prog.percent !== null) {
+        const wrap = stats.createSpan({ cls: "btr-native-group-progress" });
+        wrap.createEl("progress", {
+          cls: "btr-native-group-bar",
+          attr: { max: "100", value: String(prog.percent) }
+        });
+        wrap.createSpan({ cls: "btr-native-group-pct", text: `${prog.percent}%` });
+      }
+      stats.createSpan({
+        cls: `btr-native-group-stat${prog.percent === 100 ? " is-complete" : ""}`,
+        text: `${prog.done}/${prog.total} done`
+      });
+      stats.createSpan({ cls: "btr-native-group-stat", text: `${prog.open} open` });
+      if (prog.overdue > 0) {
+        stats.createSpan({ cls: "btr-native-group-stat is-overdue", text: `${prog.overdue} overdue` });
+      }
+      if (prog.nextDue) {
+        const dueCls =
+          prog.nextDue < today
+            ? "is-overdue"
+            : prog.nextDue === today
+              ? "is-today"
+              : prog.nextDue <= addDaysIso(today, 7)
+                ? "is-week"
+                : "";
+        const nextWrap = stats.createSpan({ cls: "btr-native-group-next" });
+        nextWrap.createSpan({ cls: "btr-native-group-next-lbl", text: "Next" });
+        nextWrap.createSpan({ cls: `btr-native-date-pill ${dueCls}`.trim(), text: prog.nextDue });
+      }
     }
 
     renderBulkBar(parent) {
@@ -2306,12 +2556,12 @@ function getPluginClass(app) {
         setIcon(iconSpan, sortDesc ? "arrow-down" : "arrow-up");
       }
       th.addEventListener("click", () => {
-        if (activeSort === key) {
-          this.config?.set("taskSortDesc", !sortDesc);
-        } else {
-          this.config?.set("taskSort", key);
-          this.config?.set("taskSortDesc", key === "priority");
-        }
+        const nextDesc = activeSort === key ? !sortDesc : key === "priority";
+        this.sortOverride = key;
+        this.sortDescOverride = nextDesc;
+        this.config?.set("taskSort", key);
+        this.config?.set("taskSortDesc", nextDesc);
+        this.setupNativeSortBridge();
         this.render();
       });
     }
@@ -2358,13 +2608,23 @@ function getPluginClass(app) {
         mdEl.setText(displayText);
       }
 
-      const openBtn = taskWrap.createEl("button", {
+      const actionsWrap = taskWrap.createDiv({ cls: "btr-native-task-actions" });
+
+      const editBtn = actionsWrap.createEl("button", {
         type: "button",
-        cls: "btr-native-open-btn",
-        attr: { "aria-label": "Open note at task line" }
+        cls: "clickable-icon btr-native-row-action-btn btr-native-edit-btn",
+        attr: { "aria-label": "Edit task" }
       });
-      setIcon(openBtn, "arrow-up-right");
-      applyObsidianTooltip(openBtn, "Open note at task line");
+      setIcon(editBtn, "pencil");
+      applyObsidianTooltip(editBtn, "Edit task");
+
+      const convertBtn = actionsWrap.createEl("button", {
+        type: "button",
+        cls: "clickable-icon btr-native-row-action-btn btr-native-convert-btn",
+        attr: { "aria-label": "Convert to TaskNote" }
+      });
+      setIcon(convertBtn, "arrow-right-circle");
+      applyObsidianTooltip(convertBtn, "Convert to TaskNote");
 
       // Due date
       if (cols.due) {
@@ -2550,8 +2810,24 @@ function getPluginClass(app) {
       const row = this.rowFromTarget(target);
       if (!row) return;
 
-      // Open source note button or Note column link
-      if (target.closest?.(".btr-native-open-btn") || target.closest?.("a.btr-native-note-link")) {
+      // Edit button -> Tasks plugin modal (or inline fallback)
+      const editBtn = target.closest?.(".btr-native-edit-btn");
+      if (editBtn) {
+        ev.preventDefault();
+        const taskTd = editBtn.closest("td.btr-native-col-task");
+        this.editRowWithTasksModal(row, taskTd);
+        return;
+      }
+
+      // Convert to TaskNote button
+      if (target.closest?.(".btr-native-convert-btn")) {
+        ev.preventDefault();
+        this.convertRowToTaskNote(row);
+        return;
+      }
+
+      // Source note column link
+      if (target.closest?.("a.btr-native-note-link")) {
         ev.preventDefault();
         this.openRow(row, Keymap?.isModEvent?.(ev) ?? false);
         return;
@@ -2573,6 +2849,13 @@ function getPluginClass(app) {
         return;
       }
 
+      // Clicking task text opens the source note right at the checklist line
+      if (target.closest?.(".btr-native-task-md")) {
+        ev.preventDefault();
+        this.openRow(row, Keymap?.isModEvent?.(ev) ?? false);
+        return;
+      }
+
       // Priority cell click
       const prioTd = target.closest?.("td.btr-native-col-priority");
       if (prioTd) {
@@ -2586,18 +2869,6 @@ function getPluginClass(app) {
       if (dateTd?.dataset?.dateField) {
         ev.preventDefault();
         this.startInlineDateEdit(dateTd, row, dateTd.dataset.dateField);
-      }
-    }
-
-    handleDblClick(ev) {
-      const target = ev.target;
-      const taskTd = target?.closest?.("td.btr-native-col-task");
-      if (!taskTd) return;
-      if (target.closest?.("a, button, input")) return;
-      const row = this.rowFromTarget(target);
-      if (row) {
-        ev.preventDefault();
-        this.startInlineTextEdit(taskTd, row);
       }
     }
 
@@ -2670,10 +2941,15 @@ function getPluginClass(app) {
       if (targetRows.length === 1) {
         menu.addSeparator();
         menu.addItem((item) =>
-          item.setTitle("Edit task text").setIcon("pencil").onClick(() => {
+          item.setTitle("Edit task").setIcon("pencil").onClick(() => {
             const tr = this.rootEl.querySelector(`tr.btr-native-row[data-id="${CSS.escape(row.id)}"]`);
             const td = tr?.querySelector("td.btr-native-col-task");
-            if (td) this.startInlineTextEdit(td, row);
+            this.editRowWithTasksModal(row, td);
+          })
+        );
+        menu.addItem((item) =>
+          item.setTitle("Convert to TaskNote").setIcon("arrow-right-circle").onClick(() => {
+            this.convertRowToTaskNote(row);
           })
         );
         menu.addItem((item) =>
@@ -2715,31 +2991,8 @@ function getPluginClass(app) {
       const input = wrap.createEl("input", { type: "date", cls: "btr-native-date-input" });
       input.value = currentVal;
 
-      const applyBtn = wrap.createEl("button", {
-        type: "button",
-        cls: "clickable-icon btr-native-date-btn",
-        attr: { "aria-label": "Apply date" }
-      });
-      setIcon(applyBtn, "check");
-      applyObsidianTooltip(applyBtn, "Apply");
-
-      const todayBtn = wrap.createEl("button", {
-        type: "button",
-        cls: "clickable-icon btr-native-date-btn",
-        attr: { "aria-label": "Set to today" }
-      });
-      setIcon(todayBtn, "calendar-check");
-      applyObsidianTooltip(todayBtn, "Today");
-
-      const clearBtn = wrap.createEl("button", {
-        type: "button",
-        cls: "clickable-icon btr-native-date-btn",
-        attr: { "aria-label": "Clear date" }
-      });
-      setIcon(clearBtn, "x");
-      applyObsidianTooltip(clearBtn, "Clear");
-
       let committed = false;
+      let lastKeyTime = 0;
       const doc = wrap.ownerDocument || activeDocument;
 
       const onOutsidePointer = (e) => {
@@ -2752,11 +3005,11 @@ function getPluginClass(app) {
         }
       };
 
-      const finish = (save, overrideVal) => {
+      const finish = (save) => {
         if (committed) return;
         committed = true;
         doc.removeEventListener("pointerdown", onOutsidePointer, true);
-        const nextVal = overrideVal !== undefined ? overrideVal : input.value.trim();
+        const nextVal = input.value.trim();
         if (!save || nextVal === currentVal) {
           this.render();
           return;
@@ -2764,13 +3017,16 @@ function getPluginClass(app) {
         this.plugin.editRows([row], { type: "date", field, value: nextVal || null }).then(() => this.scheduleReload(0));
       };
 
-      applyBtn.addEventListener("click", () => finish(true));
-      todayBtn.addEventListener("click", () => finish(true, todayIso()));
-      clearBtn.addEventListener("click", () => finish(true, ""));
-
       input.addEventListener("keydown", (e) => {
+        lastKeyTime = Date.now();
         if (e.key === "Enter") { e.preventDefault(); finish(true); }
         else if (e.key === "Escape") { e.preventDefault(); finish(false); }
+      });
+
+      input.addEventListener("change", () => {
+        if (Date.now() - lastKeyTime > 300) {
+          finish(true);
+        }
       });
 
       window.setTimeout(() => {
@@ -2783,6 +3039,131 @@ function getPluginClass(app) {
       try {
         if (typeof input.showPicker === "function") input.showPicker();
       } catch (_) {}
+    }
+
+    async editRowWithTasksModal(row, taskTd) {
+      const tasksPlugin = this.app?.plugins?.plugins?.["obsidian-tasks-plugin"];
+      const editModal = tasksPlugin?.apiV1?.editTaskLineModal;
+      if (typeof editModal !== "function") {
+        if (taskTd) this.startInlineTextEdit(taskTd, row);
+        return;
+      }
+
+      try {
+        const result = await editModal(row.raw);
+        if (!result || result === row.raw) return;
+        const file = this.app.vault.getAbstractFileByPath(row.path);
+        if (!(file instanceof TFile)) return;
+        const replacementLines = result.split(/\r?\n/).filter((l) => l.length > 0);
+        if (!replacementLines.length) return;
+
+        let conflict = false;
+        await this.app.vault.process(file, (content) => {
+          const lines = content.split("\n");
+          if (lines[row.line] !== row.raw) {
+            conflict = true;
+            return content;
+          }
+          const hadCr = row.raw.endsWith("\r");
+          const normalized = replacementLines.map((l) => {
+            const clean = l.replace(/\r$/, "");
+            return hadCr ? `${clean}\r` : clean;
+          });
+          lines.splice(row.line, 1, ...normalized);
+          return lines.join("\n");
+        });
+        if (conflict) {
+          new Notice("Task line changed on disk since last read; skipped.");
+          return;
+        }
+        this.scheduleReload(0);
+      } catch (err) {
+        console.error("[bases-task-rows] Tasks modal edit failed:", err);
+        if (taskTd) this.startInlineTextEdit(taskTd, row);
+      }
+    }
+
+    async convertRowToTaskNote(row) {
+      const tnPlugin = this.app?.plugins?.plugins?.["tasknotes"];
+      const converter = tnPlugin?.instantTaskConvertService;
+      if (!converter || typeof converter.instantConvertTask !== "function") {
+        new Notice("TaskNotes plugin is not enabled.");
+        return;
+      }
+
+      const file = this.app.vault.getAbstractFileByPath(row.path);
+      if (!(file instanceof TFile)) {
+        new Notice("Source note not found.");
+        return;
+      }
+
+      // Use live editor only if an open markdown leaf has this file active in edit/source mode
+      let liveEditor = null;
+      for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+        if (leaf.view?.file?.path === row.path && leaf.view?.getMode?.() === "source" && leaf.view?.editor) {
+          liveEditor = leaf.view.editor;
+          break;
+        }
+      }
+
+      let pendingReplace = null;
+      let linesSnapshot = [];
+      let editorAdapter = liveEditor;
+
+      if (!editorAdapter) {
+        const content = await this.app.vault.read(file);
+        linesSnapshot = content.split("\n");
+        if (linesSnapshot[row.line] !== row.raw) {
+          new Notice("Task line changed on disk since last read; reloading.");
+          this.scheduleReload(0);
+          return;
+        }
+        editorAdapter = {
+          getSelection: () => "",
+          somethingSelected: () => false,
+          listSelections: () => [],
+          lineCount: () => linesSnapshot.length,
+          getLine: (n) => linesSnapshot[n]?.replace(/\r$/, "") ?? "",
+          replaceRange: (text, from, to) => {
+            pendingReplace = { text, from, to };
+          }
+        };
+      }
+
+      const origGetActiveFile = this.app.workspace.getActiveFile.bind(this.app.workspace);
+      const needsActiveFilePatch = origGetActiveFile()?.path !== file.path;
+      if (needsActiveFilePatch) {
+        this.app.workspace.getActiveFile = () => file;
+      }
+
+      try {
+        await converter.instantConvertTask(editorAdapter, row.line);
+        if (pendingReplace) {
+          await this.app.vault.process(file, (content) => {
+            const lines = content.split("\n");
+            const startLine = pendingReplace.from.line;
+            const endLine = pendingReplace.to.line;
+            if (lines[startLine] !== row.raw) return content;
+            const hadCr = row.raw.endsWith("\r");
+            const firstLine = (lines[startLine] ?? "").replace(/\r$/, "");
+            const lastLine = (lines[endLine] ?? "").replace(/\r$/, "");
+            const prefix = firstLine.slice(0, pendingReplace.from.ch);
+            const suffix = lastLine.slice(pendingReplace.to.ch);
+            const nextBlock = `${prefix}${pendingReplace.text}${suffix}`;
+            const nextLines = nextBlock.split("\n").map((l) => (hadCr ? `${l}\r` : l));
+            lines.splice(startLine, endLine - startLine + 1, ...nextLines);
+            return lines.join("\n");
+          });
+        }
+        this.scheduleReload(0);
+      } catch (err) {
+        console.error("[bases-task-rows] Convert to TaskNote failed:", err);
+        new Notice(`Failed to convert task: ${err?.message || err}`);
+      } finally {
+        if (needsActiveFilePatch) {
+          this.app.workspace.getActiveFile = origGetActiveFile;
+        }
+      }
     }
 
     startInlineTextEdit(td, row) {
@@ -2854,287 +3235,6 @@ function getPluginClass(app) {
       const file = this.app.vault.getFileByPath(row.path);
       if (file) {
         await this.app.workspace.getLeaf(newTab).openFile(file, { eState: { line: row.line } });
-      }
-    }
-  }
-
-  function buildTaskProgressOptions() {
-    return [
-      {
-        type: "dropdown",
-        key: "progressSort",
-        displayName: "Sort notes by",
-        default: "progress",
-        options: {
-          progress: "Progress %",
-          open: "Open tasks",
-          due: "Next due date",
-          overdue: "Overdue count",
-          note: "Note name"
-        }
-      },
-      { type: "toggle", key: "descending", displayName: "Sort highest first", default: false },
-      { type: "toggle", key: "showEmpty", displayName: "Show notes without tasks", default: false },
-      { type: "text", key: "tag", displayName: "Count only tasks with tag(s)", default: "", placeholder: "#next-action, #work" },
-      { type: "toggle", key: "onlyWithoutNext", displayName: "Only notes without a next task", default: false }
-    ];
-  }
-
-  class NativeTaskProgressBasesView extends BasesView {
-    constructor(controller, containerEl, plugin) {
-      super(controller);
-      this.type = VIEW_TYPE_PROGRESS;
-      this.plugin = plugin;
-      this.rootEl = containerEl.createDiv({ cls: "btr-native-view btp-native-view" });
-      this.buckets = [];
-      this.trackedPaths = new Set();
-      this.fileCache = new Map();
-      this.reloadTimer = null;
-      this.generation = 0;
-
-      this.rootEl.addEventListener("click", (ev) => this.handleClick(ev));
-      this.rootEl.addEventListener("auxclick", (ev) => {
-        if (ev.button === 1) this.handleClick(ev);
-      });
-    }
-
-    onload() {
-      this.plugin.progressViews.add(this);
-      this.registerEvent(
-        this.app.metadataCache.on("changed", (file) => {
-          if (this.trackedPaths.has(file.path)) this.scheduleReload();
-        })
-      );
-      if (this.trackedPaths.size > 0 || this.data) this.scheduleReload(0);
-    }
-
-    onunload() {
-      this.plugin.progressViews.delete(this);
-      if (this.reloadTimer !== null) {
-        window.clearTimeout(this.reloadTimer);
-        this.reloadTimer = null;
-      }
-      this.rootEl.empty();
-    }
-
-    onDataUpdated() {
-      this.statusOverride = null;
-      this.scheduleReload(60);
-    }
-
-    scheduleReload(delay = 120) {
-      if (this.reloadTimer !== null) window.clearTimeout(this.reloadTimer);
-      this.reloadTimer = window.setTimeout(() => {
-        this.reloadTimer = null;
-        this.reload();
-      }, delay);
-    }
-
-    async reload() {
-      const gen = ++this.generation;
-      const rawGrouped = Array.isArray(this.data?.groupedData) && this.data.groupedData.length
-        ? this.data.groupedData
-        : [{ hasKey: () => false, key: null, entries: this.data?.data ?? [] }];
-
-      const seenPaths = new Set();
-      const buckets = await Promise.all(
-        rawGrouped.map(async (grp) => {
-          const hasKey = typeof grp.hasKey === "function" ? grp.hasKey() : false;
-          const label = hasKey ? formatBaseGroupKey(grp.key) : "";
-          const entries = (grp.entries || []).filter((e) => e?.file instanceof TFile && e.file.extension === "md");
-          const notes = await Promise.all(
-            entries.map(async (entry) => {
-              seenPaths.add(entry.file.path);
-              return { file: entry.file, entry, tasks: await this.readTaskInfos(entry.file) };
-            })
-          );
-          return { hasKey, label, notes };
-        })
-      );
-
-      if (gen !== this.generation) return;
-      for (const cachedPath of [...this.fileCache.keys()]) {
-        if (!seenPaths.has(cachedPath)) this.fileCache.delete(cachedPath);
-      }
-
-      this.trackedPaths = seenPaths;
-      this.buckets = buckets;
-      this.render();
-    }
-
-    async readTaskInfos(file) {
-      const cache = this.app.metadataCache.getFileCache(file);
-      const listItems = (cache?.listItems ?? []).filter((li) => li.task !== undefined);
-      if (!listItems.length) return [];
-      const cached = this.fileCache.get(file.path);
-      if (cached && cached.mtime === file.stat.mtime && cached.size === file.stat.size && cached.meta === cache) {
-        return cached.infos;
-      }
-      const content = await this.app.vault.cachedRead(file);
-      const infos = extractChecklistRows(file, content, listItems, [], null).map((r) => r.info);
-      this.fileCache.set(file.path, { mtime: file.stat.mtime, size: file.stat.size, meta: cache, infos });
-      return infos;
-    }
-
-    getSortKey() {
-      const val = this.config?.get("progressSort");
-      return typeof val === "string" && val in { progress: 1, open: 1, due: 1, overdue: 1, note: 1 } ? val : "progress";
-    }
-
-    getFlag(key, fallback) {
-      const val = this.config?.get(key);
-      return typeof val === "boolean" ? val : fallback;
-    }
-
-    render() {
-      const today = todayIso();
-      const sortKey = this.getSortKey();
-      const desc = this.getFlag("descending", false);
-      const showEmpty = this.getFlag("showEmpty", false);
-      const onlyWithoutNext = this.getFlag("onlyWithoutNext", false);
-      const filterTags = parseTagList(this.config?.get("tag"));
-      const hasTagFilter = filterTags.length > 0;
-      const order = (typeof this.config?.getOrder === "function" ? this.config.getOrder() : []) || [];
-      const baseProps = order.filter((p) => p && p !== "file.name" && p !== "file.basename");
-
-      const dir = desc ? -1 : 1;
-      const cmpNullable = (a, b) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : (a < b ? -1 : 1) * dir);
-
-      const frag = createFragment();
-      const scrollEl = frag.createDiv({ cls: "btr-native-scroll" });
-      const table = scrollEl.createEl("table", { cls: "btr-native-table btp-native-table" });
-      const theadRow = table.createEl("thead").createEl("tr");
-
-      for (const [label, cls] of [
-        ["Note", ""],
-        ["Open", "btp-native-num"],
-        ["Done", "btp-native-num"],
-        ["Total", "btp-native-num"],
-        ["Progress", ""],
-        ["Next due", ""],
-        ["Overdue", "btp-native-num"]
-      ]) {
-        theadRow.createEl("th", { text: label, cls });
-      }
-      if (hasTagFilter) theadRow.createEl("th", { text: "Next task" });
-      for (const propId of baseProps) {
-        theadRow.createEl("th", { text: this.config?.getDisplayName?.(propId) || propId, cls: "btr-native-col-prop" });
-      }
-
-      const totalCols = 7 + (hasTagFilter ? 1 : 0) + baseProps.length;
-      const tbody = table.createEl("tbody");
-      const hasNativeGrouping = this.buckets.length > 1 || (this.buckets.length === 1 && this.buckets[0].hasKey);
-      let renderedNotes = 0;
-
-      for (const bucket of this.buckets) {
-        let items = bucket.notes.map((n) => {
-          const progress = computeNoteProgress(n.tasks, today, filterTags);
-          const anyTotal = hasTagFilter ? computeNoteProgress(n.tasks, today).total : progress.total;
-          return { file: n.file, entry: n.entry, progress, anyTotal };
-        });
-
-        if (!showEmpty) items = items.filter((it) => it.anyTotal > 0);
-        if (hasTagFilter && onlyWithoutNext) items = items.filter((it) => it.progress.nextTask === null);
-
-        items.sort((a, b) => {
-          let cmp = 0;
-          switch (sortKey) {
-            case "progress":
-              cmp = cmpNullable(a.progress.percent, b.progress.percent) || cmpNullable(a.progress.done, b.progress.done);
-              break;
-            case "open":
-              cmp = (a.progress.open - b.progress.open) * dir;
-              break;
-            case "overdue":
-              cmp = (a.progress.overdue - b.progress.overdue) * dir;
-              break;
-            case "due":
-              cmp = cmpNullable(a.progress.nextDue, b.progress.nextDue);
-              break;
-            case "note":
-              cmp = compareNatural(a.file.basename, b.file.basename) * dir;
-              break;
-          }
-          return cmp || compareNatural(a.file.basename, b.file.basename);
-        });
-
-        if (!items.length && hasNativeGrouping) continue;
-        if (hasNativeGrouping && bucket.hasKey) {
-          const grpTr = tbody.createEl("tr", { cls: "btr-native-base-group-row" });
-          const grpTd = grpTr.createEl("td", { attr: { colspan: String(totalCols) } });
-          grpTd.createSpan({ text: bucket.label });
-          grpTd.createSpan({ cls: "btr-native-group-badge", text: String(items.length) });
-        }
-
-        for (const item of items) {
-          renderedNotes++;
-          const g = item.progress;
-          const tr = tbody.createEl("tr", { cls: "btr-native-row btp-native-row" });
-          tr.dataset.path = item.file.path;
-
-          const noteTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-note" });
-          noteTd.createEl("a", { cls: "internal-link", text: item.file.basename, href: item.file.path });
-
-          tr.createEl("td", { cls: "btr-native-cell btp-native-num", text: String(g.open) });
-          tr.createEl("td", { cls: "btr-native-cell btp-native-num", text: String(g.done) });
-          tr.createEl("td", { cls: "btr-native-cell btp-native-num", text: String(g.total) });
-
-          const progTd = tr.createEl("td", { cls: "btr-native-cell" });
-          if (g.percent !== null) {
-            const wrap = progTd.createDiv({ cls: "btp-native-progress-wrap" });
-            wrap.createEl("progress", { cls: "btp-native-bar", attr: { max: "100", value: String(g.percent) } });
-            wrap.createSpan({ cls: "btp-native-pct", text: `${g.percent}%` });
-          }
-
-          const dueTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-date" });
-          if (g.nextDue) {
-            const cls = g.nextDue < today ? "is-overdue" : g.nextDue === today ? "is-today" : "";
-            dueTd.createSpan({ cls: `btr-native-date-pill ${cls}`.trim(), text: g.nextDue });
-          }
-
-          const overTd = tr.createEl("td", { cls: "btr-native-cell btp-native-num", text: String(g.overdue) });
-          if (g.overdue > 0) overTd.addClass("is-overdue");
-
-          if (hasTagFilter) {
-            tr.createEl("td", { cls: "btr-native-cell btp-native-next", text: g.nextTask || "" });
-          }
-
-          for (const propId of baseProps) {
-            const propTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-prop" });
-            try {
-              const val = item.entry?.getValue?.(propId);
-              if (val !== undefined && val !== null) {
-                if (typeof val.renderTo === "function") {
-                  val.renderTo(propTd, this.app.renderContext ?? { hoverPopover: null });
-                } else {
-                  const str = val.toString?.() ?? String(val);
-                  if (str && str !== "null" && str !== "undefined") propTd.setText(str);
-                }
-              }
-            } catch (_) {}
-          }
-        }
-      }
-
-      if (renderedNotes === 0) {
-        scrollEl.createDiv({
-          cls: "btr-native-empty",
-          text: this.trackedPaths.size
-            ? "No notes match the task progress filter."
-            : "No notes in this base."
-        });
-      }
-
-      this.rootEl.replaceChildren(frag);
-    }
-
-    handleClick(ev) {
-      const path = ev.target?.closest?.("tr.btp-native-row")?.dataset?.path;
-      if (!path) return;
-      ev.preventDefault();
-      const file = this.app.vault.getFileByPath(path);
-      if (file) {
-        this.app.workspace.getLeaf(ev.button === 1 ? "tab" : Keymap?.isModEvent?.(ev)).openFile(file);
       }
     }
   }
@@ -3219,7 +3319,6 @@ function getPluginClass(app) {
       super(app, manifest);
       this.settings = { ...DEFAULT_SETTINGS };
       this.rowViews = new Set();
-      this.progressViews = new Set();
     }
 
     async onload() {
@@ -3244,8 +3343,8 @@ function getPluginClass(app) {
       if (basesPlugin?.registrations?.[VIEW_TYPE_ROWS] && hasCommunityConflict) {
         delete basesPlugin.registrations[VIEW_TYPE_ROWS];
       }
-      if (basesPlugin?.registrations?.[VIEW_TYPE_PROGRESS] && hasCommunityConflict) {
-        delete basesPlugin.registrations[VIEW_TYPE_PROGRESS];
+      if (basesPlugin?.registrations?.["task-progress"]) {
+        delete basesPlugin.registrations["task-progress"];
       }
 
       this.registerBasesView(VIEW_TYPE_ROWS, {
@@ -3253,13 +3352,6 @@ function getPluginClass(app) {
         icon: "list-checks",
         factory: (controller, containerEl) => new NativeTaskRowsBasesView(controller, containerEl, this),
         options: () => buildTaskRowsOptions(this)
-      });
-
-      this.registerBasesView(VIEW_TYPE_PROGRESS, {
-        name: "Task Progress",
-        icon: "percent",
-        factory: (controller, containerEl) => new NativeTaskProgressBasesView(controller, containerEl, this),
-        options: () => buildTaskProgressOptions()
       });
 
       this.addCommand({
@@ -3298,20 +3390,19 @@ function getPluginClass(app) {
     onunload() {
       this.unregisterBasesViews();
       this.rowViews.clear();
-      this.progressViews.clear();
     }
 
     unregisterBasesViews() {
       const basesPlugin = this.app?.internalPlugins?.getEnabledPluginById?.("bases");
       if (basesPlugin?.registrations) {
         if (basesPlugin.registrations[VIEW_TYPE_ROWS]) delete basesPlugin.registrations[VIEW_TYPE_ROWS];
-        if (basesPlugin.registrations[VIEW_TYPE_PROGRESS]) delete basesPlugin.registrations[VIEW_TYPE_PROGRESS];
+        if (basesPlugin.registrations["task-progress"]) delete basesPlugin.registrations["task-progress"];
       }
     }
 
     async reopenStaleBases() {
       const isOwnedContainer = (container) =>
-        [...this.rowViews, ...this.progressViews].some((v) => container.contains(v.rootEl));
+        [...this.rowViews].some((v) => container.contains(v.rootEl));
 
       for (const leaf of this.app.workspace.getLeavesOfType("bases")) {
         const container = leaf.view?.containerEl;
@@ -3352,7 +3443,6 @@ function getPluginClass(app) {
 
     refreshViews() {
       for (const v of this.rowViews) v.render();
-      for (const v of this.progressViews) v.render();
     }
 
     activeRowView() {
@@ -3450,7 +3540,7 @@ function getPluginClass(app) {
         folderPath === "/" || folderPath === ""
           ? ""
           : `filters:\n  and:\n    - file.inFolder(${JSON.stringify(folderPath)})\n`;
-      const yaml = `${filterBlock}views:\n  - type: ${VIEW_TYPE_ROWS}\n    name: Tasks Row\n    status: open\n    taskSort: due\n  - type: ${VIEW_TYPE_PROGRESS}\n    name: Task Progress\n    progressSort: progress\n`;
+      const yaml = `${filterBlock}views:\n  - type: ${VIEW_TYPE_ROWS}\n    name: Tasks Row\n    status: open\n    taskGroupBy: note\n    taskSort: due\n`;
       const created = await this.app.vault.create(basePath, yaml);
       await this.app.workspace.getLeaf(false).openFile(created);
     }
@@ -3515,7 +3605,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.10",
+        version: "1.0.12",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
