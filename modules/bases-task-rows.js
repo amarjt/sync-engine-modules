@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.12
+version: 1.0.13
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -552,6 +552,16 @@ const MODULE_CSS = `
   color: var(--text-normal);
 }
 
+.btr-native-edit-modal .setting-item-control {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.btr-native-edit-desc {
+  width: 100%;
+  min-width: 260px;
+}
+
 .btr-native-col-date {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
@@ -1052,6 +1062,16 @@ function detectDateStyle(tail, defaultStyle) {
   return defaultStyle || "emoji";
 }
 
+function appendTokenBeforeBlockId(tail, token) {
+  const hasCr = tail.endsWith("\r");
+  const body = hasCr ? tail.slice(0, -1) : tail;
+  const blockMatch = BLOCK_ID_RE.exec(body);
+  const mainPart = blockMatch ? body.slice(0, blockMatch.index) : body;
+  const blockPart = blockMatch ? body.slice(blockMatch.index) : "";
+  const trimmedMain = mainPart.replace(/[ \t]+$/, "");
+  return `${trimmedMain} ${token}${mainPart.slice(trimmedMain.length)}${blockPart}${hasCr ? "\r" : ""}`;
+}
+
 function setDateField(tail, field, newValue, defaultStyle = "emoji") {
   if (newValue !== null && !isValidIsoDate(newValue)) {
     throw new Error(`Invalid YYYY-MM-DD date: ${newValue}`);
@@ -1078,13 +1098,7 @@ function setDateField(tail, field, newValue, defaultStyle = "emoji") {
 
   const style = detectDateStyle(tail, defaultStyle);
   const token = style === "emoji" ? `${EMOJI_DATE_CANONICAL[field]} ${newValue}` : `[${DV_DATE_NAMES[field][0]}:: ${newValue}]`;
-  const hasCr = tail.endsWith("\r");
-  const body = hasCr ? tail.slice(0, -1) : tail;
-  const blockMatch = BLOCK_ID_RE.exec(body);
-  const mainPart = blockMatch ? body.slice(0, blockMatch.index) : body;
-  const blockPart = blockMatch ? body.slice(blockMatch.index) : "";
-  const trimmedMain = mainPart.replace(/[ \t]+$/, "");
-  return `${trimmedMain} ${token}${mainPart.slice(trimmedMain.length)}${blockPart}${hasCr ? "\r" : ""}`;
+  return appendTokenBeforeBlockId(tail, token);
 }
 
 function parsePriority(maskedTail) {
@@ -1117,13 +1131,30 @@ function setPriorityField(tail, newPriority, defaultStyle = "emoji") {
   const style = detectDateStyle(next, defaultStyle);
   const dvName = Object.keys(PRIORITY_DV_MAP).find((k) => PRIORITY_DV_MAP[k] === newPriority) || "medium";
   const token = style === "emoji" ? PRIORITY_TO_EMOJI[newPriority] : `[priority:: ${dvName}]`;
-  const hasCr = next.endsWith("\r");
-  const body = hasCr ? next.slice(0, -1) : next;
-  const blockMatch = BLOCK_ID_RE.exec(body);
-  const mainPart = blockMatch ? body.slice(0, blockMatch.index) : body;
-  const blockPart = blockMatch ? body.slice(blockMatch.index) : "";
-  const trimmedMain = mainPart.replace(/[ \t]+$/, "");
-  return `${trimmedMain} ${token}${mainPart.slice(trimmedMain.length)}${blockPart}${hasCr ? "\r" : ""}`;
+  return appendTokenBeforeBlockId(next, token);
+}
+
+function setRecurrenceField(tail, newRule, defaultStyle = "emoji") {
+  const cleanRule = (newRule || "").replace(/\r?\n/g, " ").trim();
+  const masked = maskCodeSpans(tail);
+  let next = tail;
+  const em = RECURRENCE_RE.exec(masked);
+  if (em) {
+    next = next.slice(0, em.index) + next.slice(em.index + em[0].length);
+  } else {
+    for (const m of [...masked.matchAll(DV_FIELD_RE)].reverse()) {
+      const k = m[2].trim().toLowerCase();
+      if (k === "repeat" || k === "recurrence") {
+        next = next.slice(0, m.index) + next.slice(m.index + m[0].length);
+      }
+    }
+  }
+  if (!cleanRule) {
+    return next.replace(/[ \t]{2,}/g, " ");
+  }
+  const style = detectDateStyle(next, defaultStyle);
+  const token = style === "emoji" ? `\u{1F501} ${cleanRule}` : `[repeat:: ${cleanRule}]`;
+  return appendTokenBeforeBlockId(next, token);
 }
 
 function extractTags(maskedTail) {
@@ -1679,6 +1710,191 @@ function getPluginClass(app) {
         if (val === "" || isValidIsoDate(val)) this.onPick(val || null);
       });
     }
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
+  class TaskEditModal extends Modal {
+    constructor(app, row, settings, onSave) {
+      super(app);
+      this.row = row;
+      this.settings = settings;
+      this.onSave = onSave;
+      this.state = {
+        text: row.info.text || "",
+        priority: row.info.priority ?? 2,
+        due: row.info.dates.due || "",
+        scheduled: row.info.dates.scheduled || "",
+        recurrence: row.info.recurrence || "",
+        done: !!row.info.done
+      };
+    }
+
+    onOpen() {
+      const { contentEl } = this;
+      contentEl.empty();
+      contentEl.addClass("btr-native-edit-modal");
+      contentEl.createEl("h3", { text: "Create or edit Task" });
+
+      let descInput = null;
+      const submit = () => {
+        const cleanDesc = (descInput ? descInput.value : this.state.text).replace(/\r?\n/g, " ").trim();
+        if (!cleanDesc) {
+          new Notice("Task description cannot be empty.");
+          return;
+        }
+        const dueVal = (this.state.due || "").trim() || null;
+        const schedVal = (this.state.scheduled || "").trim() || null;
+        if ((dueVal && !isValidIsoDate(dueVal)) || (schedVal && !isValidIsoDate(schedVal))) {
+          new Notice("Dates must use YYYY-MM-DD format.");
+          return;
+        }
+
+        const style = this.settings.dateStyle || "emoji";
+        let nextLine = replaceTaskTextPreservingMetadata(this.row.raw, cleanDesc) || this.row.raw;
+        const parts = parseTaskLineParts(nextLine);
+        if (parts) {
+          let tail = parts.tail;
+          tail = setPriorityField(tail, Number(this.state.priority), style);
+          tail = setRecurrenceField(tail, this.state.recurrence, style);
+          tail = setDateField(tail, "due", dueVal, style);
+          tail = setDateField(tail, "scheduled", schedVal, style);
+          nextLine = joinTaskLineParts({ ...parts, tail });
+        }
+
+        const today = todayIso();
+        let nextLines = [nextLine];
+        if (this.state.done && !this.row.info.done) {
+          const completedLine = applyTaskMutation(nextLine, {
+            type: "done",
+            today,
+            doneDate: this.settings.doneDate,
+            style
+          });
+          if (completedLine) {
+            nextLines = [completedLine];
+            if (this.settings.autoRecur) {
+              const nextOcc = buildNextRecurringLine(nextLine, today, style);
+              if (nextOcc) nextLines.push(nextOcc);
+            }
+          }
+        } else if (!this.state.done && this.row.info.done) {
+          const reopenedLine = applyTaskMutation(nextLine, {
+            type: "open",
+            doneDate: this.settings.doneDate,
+            style
+          });
+          if (reopenedLine) nextLines = [reopenedLine];
+        }
+
+        this.close();
+        this.onSave(nextLines.map((l) => l.replace(/\r$/, "")));
+      };
+
+      new Setting(contentEl)
+        .setName("Description")
+        .addText((text) => {
+          text.inputEl.addClass("btr-native-edit-desc");
+          text.setValue(this.state.text);
+          text.onChange((v) => { this.state.text = v; });
+          text.inputEl.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" && !ev.shiftKey) {
+              ev.preventDefault();
+              submit();
+            }
+          });
+          descInput = text.inputEl;
+        });
+
+      new Setting(contentEl)
+        .setName("Priority")
+        .addDropdown((dd) =>
+          dd
+            .addOption("5", "Highest")
+            .addOption("4", "High")
+            .addOption("3", "Medium")
+            .addOption("2", "Normal")
+            .addOption("1", "Low")
+            .addOption("0", "Lowest")
+            .setValue(String(this.state.priority))
+            .onChange((v) => { this.state.priority = Number(v); })
+        );
+
+      let dueInput = null;
+      const dueSetting = new Setting(contentEl)
+        .setName("Due")
+        .addText((text) => {
+          text.inputEl.type = "date";
+          text.setValue(this.state.due);
+          text.onChange((v) => { this.state.due = v; });
+          dueInput = text.inputEl;
+        });
+      dueSetting.addExtraButton((btn) =>
+        btn.setIcon("calendar-check").setTooltip("Today").onClick(() => {
+          const t = todayIso();
+          this.state.due = t;
+          if (dueInput) dueInput.value = t;
+        })
+      );
+      dueSetting.addExtraButton((btn) =>
+        btn.setIcon("x").setTooltip("Clear due date").onClick(() => {
+          this.state.due = "";
+          if (dueInput) dueInput.value = "";
+        })
+      );
+
+      let schedInput = null;
+      const schedSetting = new Setting(contentEl)
+        .setName("Scheduled")
+        .addText((text) => {
+          text.inputEl.type = "date";
+          text.setValue(this.state.scheduled);
+          text.onChange((v) => { this.state.scheduled = v; });
+          schedInput = text.inputEl;
+        });
+      schedSetting.addExtraButton((btn) =>
+        btn.setIcon("calendar-check").setTooltip("Today").onClick(() => {
+          const t = todayIso();
+          this.state.scheduled = t;
+          if (schedInput) schedInput.value = t;
+        })
+      );
+      schedSetting.addExtraButton((btn) =>
+        btn.setIcon("x").setTooltip("Clear scheduled date").onClick(() => {
+          this.state.scheduled = "";
+          if (schedInput) schedInput.value = "";
+        })
+      );
+
+      new Setting(contentEl)
+        .setName("Repeats")
+        .setDesc("Example: every day, every week on Monday, every month when done")
+        .addText((text) =>
+          text
+            .setPlaceholder("every day, every week...")
+            .setValue(this.state.recurrence)
+            .onChange((v) => { this.state.recurrence = v; })
+        );
+
+      new Setting(contentEl)
+        .setName("Completed")
+        .addToggle((tog) =>
+          tog.setValue(this.state.done).onChange((v) => { this.state.done = v; })
+        );
+
+      const actions = contentEl.createDiv({ cls: "modal-button-container" });
+      const cancelBtn = actions.createEl("button", { text: "Cancel" });
+      cancelBtn.addEventListener("click", () => this.close());
+      const saveBtn = actions.createEl("button", { cls: "mod-cta", text: "Apply" });
+      saveBtn.addEventListener("click", submit);
+
+      window.setTimeout(() => {
+        descInput?.focus();
+        descInput?.select();
+      }, 0);
+    }
+
     onClose() {
       this.contentEl.empty();
     }
@@ -2623,7 +2839,7 @@ function getPluginClass(app) {
         cls: "clickable-icon btr-native-row-action-btn btr-native-convert-btn",
         attr: { "aria-label": "Convert to TaskNote" }
       });
-      setIcon(convertBtn, "arrow-right-circle");
+      setIcon(convertBtn, "file-plus");
       applyObsidianTooltip(convertBtn, "Convert to TaskNote");
 
       // Due date
@@ -2948,7 +3164,7 @@ function getPluginClass(app) {
           })
         );
         menu.addItem((item) =>
-          item.setTitle("Convert to TaskNote").setIcon("arrow-right-circle").onClick(() => {
+          item.setTitle("Convert to TaskNote").setIcon("file-plus").onClick(() => {
             this.convertRowToTaskNote(row);
           })
         );
@@ -3041,46 +3257,54 @@ function getPluginClass(app) {
       } catch (_) {}
     }
 
-    async editRowWithTasksModal(row, taskTd) {
-      const tasksPlugin = this.app?.plugins?.plugins?.["obsidian-tasks-plugin"];
-      const editModal = tasksPlugin?.apiV1?.editTaskLineModal;
-      if (typeof editModal !== "function") {
-        if (taskTd) this.startInlineTextEdit(taskTd, row);
+    async writeReplacedTaskLines(row, replacementLines) {
+      const cleanReplacements = replacementLines.map((l) => l.replace(/\r$/, "")).filter((l) => l.length > 0);
+      if (!cleanReplacements.length) return;
+      const file = this.app.vault.getAbstractFileByPath(row.path);
+      if (!(file instanceof TFile)) return;
+
+      let conflict = false;
+      await this.app.vault.process(file, (content) => {
+        const lines = content.split("\n");
+        if (lines[row.line] !== row.raw) {
+          conflict = true;
+          return content;
+        }
+        const hadCr = row.raw.endsWith("\r");
+        const normalized = cleanReplacements.map((l) => (hadCr ? `${l}\r` : l));
+        lines.splice(row.line, 1, ...normalized);
+        return lines.join("\n");
+      });
+      if (conflict) {
+        new Notice("Task line changed on disk since last read; skipped.");
         return;
       }
+      this.scheduleReload(0);
+    }
 
-      try {
-        const result = await editModal(row.raw);
-        if (!result || result === row.raw) return;
-        const file = this.app.vault.getAbstractFileByPath(row.path);
-        if (!(file instanceof TFile)) return;
-        const replacementLines = result.split(/\r?\n/).filter((l) => l.length > 0);
-        if (!replacementLines.length) return;
+    async editRowWithTasksModal(row, taskTd) {
+      const tasksPlugin =
+        this.app?.plugins?.getPlugin?.("obsidian-tasks-plugin") ??
+        this.app?.plugins?.plugins?.["obsidian-tasks-plugin"];
+      const editModal = tasksPlugin?.apiV1?.editTaskLineModal;
+      const cleanRaw = row.raw.replace(/\r$/, "");
 
-        let conflict = false;
-        await this.app.vault.process(file, (content) => {
-          const lines = content.split("\n");
-          if (lines[row.line] !== row.raw) {
-            conflict = true;
-            return content;
-          }
-          const hadCr = row.raw.endsWith("\r");
-          const normalized = replacementLines.map((l) => {
-            const clean = l.replace(/\r$/, "");
-            return hadCr ? `${clean}\r` : clean;
-          });
-          lines.splice(row.line, 1, ...normalized);
-          return lines.join("\n");
-        });
-        if (conflict) {
-          new Notice("Task line changed on disk since last read; skipped.");
+      if (typeof editModal === "function") {
+        try {
+          const result = await editModal(cleanRaw);
+          if (!result || result === cleanRaw) return;
+          const replacementLines = result.split(/\r?\n/).filter((l) => l.length > 0);
+          await this.writeReplacedTaskLines(row, replacementLines);
           return;
+        } catch (err) {
+          console.error("[bases-task-rows] Tasks modal edit failed:", err);
         }
-        this.scheduleReload(0);
-      } catch (err) {
-        console.error("[bases-task-rows] Tasks modal edit failed:", err);
-        if (taskTd) this.startInlineTextEdit(taskTd, row);
       }
+
+      new TaskEditModal(this.app, row, this.plugin.settings, (nextLines) => {
+        if (nextLines.length === 1 && nextLines[0] === cleanRaw) return;
+        this.writeReplacedTaskLines(row, nextLines);
+      }).open();
     }
 
     async convertRowToTaskNote(row) {
@@ -3605,7 +3829,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.12",
+        version: "1.0.13",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
