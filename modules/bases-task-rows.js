@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.30
+version: 1.0.31
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -107,7 +107,7 @@ function normalizeSettings(raw) {
 const MODULE_CSS = `
 /* Tasks Bases (Sync Engine Module) — Native Obsidian Bases Styling */
 .btr-native-view {
-  --btr-select-col-w: 32px;
+  --btr-select-col-w: 30px;
   display: block;
   width: 100%;
   height: 100%;
@@ -115,15 +115,33 @@ const MODULE_CSS = `
   font-size: var(--font-ui-small);
 }
 
+.btr-native-table thead tr.btr-native-quickbar-tr th {
+  position: static;
+  font-size: var(--font-ui-small);
+  font-weight: var(--font-normal);
+  color: var(--text-normal);
+  background: var(--background-primary);
+  border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.btr-native-table thead tr.btr-native-quickbar-tr th.btr-native-quickbar-togcell {
+  padding: 3px 0;
+  text-align: center;
+  vertical-align: middle;
+  background: color-mix(in srgb, var(--background-secondary) 45%, transparent);
+}
+
+.btr-native-table thead tr.btr-native-quickbar-tr th.btr-native-quickbar-cell {
+  padding: 3px var(--size-4-3) 3px var(--size-4-2);
+  vertical-align: middle;
+}
+
 .btr-native-quickbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--size-4-2);
-  min-height: 36px;
-  padding: 0 var(--size-4-3) 0 0;
-  border-bottom: var(--border-width) solid var(--background-modifier-border);
-  background: var(--background-primary);
+  gap: 2px var(--size-4-2);
+  width: 100%;
 }
 
 .btr-native-pills {
@@ -131,12 +149,15 @@ const MODULE_CSS = `
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--size-2-2);
-  padding-block: var(--size-4-1);
+  padding: 0;
   flex-shrink: 0;
 }
 
-.btr-native-pill {
-  margin: 2px;
+.btr-native-quickbar .btr-native-pill {
+  margin: 0;
+  padding-block: 2px;
+  min-height: 22px;
+  line-height: 1.2;
 }
 
 .btr-native-pill-count {
@@ -152,33 +173,20 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   gap: var(--size-4-2);
-  margin-block: var(--size-4-1);
+  margin: 0;
   margin-inline-start: auto;
   flex-shrink: 0;
 }
 
 .btr-native-collapse-slot {
-  box-sizing: border-box;
-  width: var(--btr-select-col-w);
-  min-width: var(--btr-select-col-w);
-  max-width: var(--btr-select-col-w);
-  padding: 0;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  align-self: stretch;
-  flex-shrink: 0;
-  border-inline-end: var(--border-width) solid var(--background-modifier-border);
-  background: color-mix(in srgb, var(--background-secondary) 45%, transparent);
+  width: 100%;
 }
 
 .btr-native-collapse-slot:empty {
   display: none;
-}
-
-.btr-native-collapse-slot:empty + *,
-.btr-native-quickbar > .btr-native-search-wrap:first-child {
-  margin-inline-start: var(--size-4-3);
 }
 
 .btr-native-collapse-btn {
@@ -187,14 +195,17 @@ const MODULE_CSS = `
   justify-content: center;
   width: 22px;
   height: 22px;
+  min-height: 22px;
+  margin: 0 auto;
   padding: 0;
+  line-height: 0;
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap {
   flex: 1 1 200px;
   min-width: 180px;
   width: auto;
-  margin-block: var(--size-4-1);
+  margin: 0;
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search {
@@ -384,7 +395,7 @@ const MODULE_CSS = `
 }
 
 .btr-native-table th.btr-native-col-select,
-.btr-native-col-select {
+.btr-native-table td.btr-native-col-select {
   box-sizing: border-box;
   width: var(--btr-select-col-w);
   min-width: var(--btr-select-col-w);
@@ -2973,10 +2984,6 @@ function getPluginClass(app) {
 
       const frag = createFragment();
 
-      if (showQuickBar || this.searchOpen || this.searchQuery) {
-        this.renderQuickBar(frag, activeStatus, statusCounts, showQuickBar);
-      }
-
       if (this.selected.size > 0) {
         this.renderBulkBar(frag);
       }
@@ -2985,7 +2992,10 @@ function getPluginClass(app) {
       if (this.selected.size > 0) scrollEl.addClass("btr-native-has-selection");
 
       const table = scrollEl.createEl("table", { cls: "btr-native-table" });
-      const theadRow = table.createEl("thead").createEl("tr");
+      const thead = table.createEl("thead");
+      const showQuickRow = showQuickBar || this.searchOpen || this.searchQuery;
+      const quickTr = showQuickRow ? thead.createEl("tr", { cls: "btr-native-quickbar-tr" }) : null;
+      const theadRow = thead.createEl("tr", { cls: "btr-native-head-tr" });
 
       const selectTh = theadRow.createEl("th", { cls: "btr-native-col-select" });
       applyObsidianTooltip(selectTh, "Select rows for bulk actions");
@@ -3018,6 +3028,9 @@ function getPluginClass(app) {
       }
 
       const totalCols = 2 + activeCols.length + baseProps.length;
+      if (quickTr) {
+        this.renderQuickBar(quickTr, activeStatus, statusCounts, showQuickBar, totalCols);
+      }
 
       const tbody = table.createEl("tbody");
       const newShownIds = [];
@@ -3207,10 +3220,17 @@ function getPluginClass(app) {
       }
     }
 
-    renderQuickBar(parent, activeStatus, counts, showFullBar = true) {
-      const bar = parent.createDiv({ cls: "btr-native-quickbar" });
+    renderQuickBar(quickTr, activeStatus, counts, showFullBar = true, totalCols = 2) {
+      const togTh = quickTr.createEl("th", { cls: "btr-native-col-select btr-native-quickbar-togcell" });
       if (showFullBar) {
-        bar.createSpan({ cls: "btr-native-collapse-slot" });
+        togTh.createSpan({ cls: "btr-native-collapse-slot" });
+      }
+      const mainTh = quickTr.createEl("th", {
+        cls: "btr-native-quickbar-cell",
+        attr: { colspan: String(Math.max(1, totalCols - 1)) }
+      });
+      const bar = mainTh.createDiv({ cls: "btr-native-quickbar" });
+      if (showFullBar) {
         const pills = bar.createDiv({ cls: "btr-native-pills" });
 
         const statusDefs = [
@@ -4574,7 +4594,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.30",
+        version: "1.0.31",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
