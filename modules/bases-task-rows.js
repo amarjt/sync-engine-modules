@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.44
+version: 1.0.45
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -3369,9 +3369,14 @@ function getPluginClass(app) {
         }
       }
 
+      const prevScrollTop = this.rootEl.scrollTop || 0;
+      const prevScrollLeft = this.rootEl.scrollLeft || 0;
       this.rootEl.replaceChildren(frag);
+      if (prevScrollTop > 0) this.rootEl.scrollTop = prevScrollTop;
+      if (prevScrollLeft > 0) this.rootEl.scrollLeft = prevScrollLeft;
       if (bulkBarRefs) {
-        if (!this.positionBulkBar(bulkBarRefs, effectiveAnchorTr) && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+        this.positionBulkBar(bulkBarRefs, effectiveAnchorTr);
+        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
           window.requestAnimationFrame(() => {
             if (bulkBarRefs.bar.isConnected) {
               this.positionBulkBar(bulkBarRefs, effectiveAnchorTr);
@@ -3583,10 +3588,13 @@ function getPluginClass(app) {
         const maxLeft = Math.max(8, this.rootEl.scrollLeft + viewW - barW - 8);
         const left = Math.min(maxLeft, Math.max(8, this.rootEl.scrollLeft + selRight + 8));
 
+        const winH = this.rootEl.ownerDocument?.defaultView?.innerHeight || viewRect.bottom;
+        const visibleBottom = Math.min(viewRect.bottom, winH);
+        const visibleTop = Math.max(viewRect.top, 0);
         const belowTop = this.rootEl.scrollTop + (rowRect.bottom - viewRect.top) + 4;
         const aboveTop = this.rootEl.scrollTop + (rowRect.top - viewRect.top) - barH - 4;
-        const overflowsBottom = rowRect.bottom + 4 + barH > viewRect.bottom - 6;
-        const fitsAbove = rowRect.top - viewRect.top > barH + 38;
+        const overflowsBottom = rowRect.bottom + 4 + barH > visibleBottom - 6;
+        const fitsAbove = rowRect.top - visibleTop > barH + 38;
         const top = overflowsBottom && fitsAbove ? aboveTop : belowTop;
 
         this.updateFloatPosStyle({ left, top: Math.max(4, top) });
@@ -4008,12 +4016,14 @@ function getPluginClass(app) {
         this.selected.delete(id);
         this.selected.add(id);
         this.lastSelectedId = id;
+        this.customFloatPos = null;
       } else {
         this.selected.delete(id);
         if (this.lastSelectedId === id) {
           let prev = null;
           for (const k of this.selected) prev = k;
           this.lastSelectedId = prev;
+          this.customFloatPos = null;
         }
       }
     }
@@ -4050,6 +4060,7 @@ function getPluginClass(app) {
         if (checked) {
           for (const id of this.shownIds) this.selected.add(id);
           this.lastSelectedId = this.shownIds[0] || null;
+          this.customFloatPos = null;
         } else {
           for (const id of this.shownIds) {
             this.selected.delete(id);
@@ -4266,6 +4277,7 @@ function getPluginClass(app) {
               item.setTitle(`Select all visible (${this.shownIds.length})`).setIcon("list-checks").onClick(() => {
                 for (const id of this.shownIds) this.selected.add(id);
                 this.lastSelectedId = this.shownIds[0] || null;
+                this.customFloatPos = null;
                 this.render();
               })
             );
@@ -5004,7 +5016,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.44",
+        version: "1.0.45",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
