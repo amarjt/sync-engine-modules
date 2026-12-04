@@ -2,7 +2,7 @@
 name: Bases Task Rows
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.20
+version: 1.0.21
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -46,7 +46,7 @@ function resolveObsidianApi(app) {
 }
 
 const MODULE_ID = "bases-task-rows";
-const VIEW_TYPE_ROWS = "task-rows";
+const VIEW_TYPE_ROWS = "tasks-bases";
 const CSS_STYLE_ID = "sync-engine-bases-task-rows-css";
 
 const DEFAULT_SETTINGS = {
@@ -3676,19 +3676,9 @@ function getPluginClass(app) {
       this.addSettingTab(this.settingTab);
 
       const basesPlugin = this.app?.internalPlugins?.getEnabledPluginById?.("bases");
-      const hasCommunityConflict =
-        !!this.app?.plugins?.plugins?.["bases-task-rows"] &&
-        this.app.plugins.plugins["bases-task-rows"] !== this;
 
-      if (hasCommunityConflict) {
-        new Notice(
-          "Bases Task Rows: Please disable the community 'Bases Task Rows' plugin in Settings \u2192 Community Plugins so the Sync Engine module can register cleanly.",
-          8000
-        );
-      }
-
-      // Clear any stale/conflicting view registration owned by unloaded/old view types if safe
-      if (basesPlugin?.registrations?.[VIEW_TYPE_ROWS] && hasCommunityConflict) {
+      // Clear any stale registration left from a prior hot-reload before registering
+      if (basesPlugin?.registrations?.[VIEW_TYPE_ROWS]) {
         delete basesPlugin.registrations[VIEW_TYPE_ROWS];
       }
       if (basesPlugin?.registrations?.["task-progress"]) {
@@ -3953,7 +3943,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Bases Task Rows",
-        version: "1.0.20",
+        version: "1.0.21",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
