@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.22
+version: 1.0.24
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -48,6 +48,42 @@ function resolveObsidianApi(app) {
 const MODULE_ID = "bases-task-rows";
 const VIEW_TYPE_ROWS = "tasks-bases";
 const CSS_STYLE_ID = "sync-engine-bases-task-rows-css";
+
+const DEFAULT_COLUMN_ORDER = ["task", "due", "scheduled", "priority", "tags", "recurrence", "note", "heading"];
+const TASK_COLUMN_DEFS = {
+  task: { label: "Task", headerLabel: "Task", sortKey: "text", headerCls: "btr-native-col-task", toggleKey: null, defaultVisible: true },
+  due: { label: "Due date", headerLabel: "Due", sortKey: "due", headerCls: "btr-native-col-date", toggleKey: "showDue", defaultVisible: true },
+  scheduled: { label: "Scheduled date", headerLabel: "Scheduled", sortKey: "scheduled", headerCls: "btr-native-col-date", toggleKey: "showScheduled", defaultVisible: true },
+  priority: { label: "Priority", headerLabel: "Priority", sortKey: "priority", headerCls: "", toggleKey: "showPriority", defaultVisible: true },
+  tags: { label: "Tags", headerLabel: "Tags", sortKey: null, headerCls: "", toggleKey: "showTags", defaultVisible: true },
+  recurrence: { label: "Recurrence", headerLabel: "Repeats", sortKey: null, headerCls: "", toggleKey: "showRecurrence", defaultVisible: false },
+  note: { label: "Source note", headerLabel: "Note", sortKey: "note", headerCls: "btr-native-col-note", toggleKey: "showNote", defaultVisible: true },
+  heading: { label: "Heading", headerLabel: "Heading", sortKey: "heading", headerCls: "btr-native-col-heading", toggleKey: "showHeading", defaultVisible: false }
+};
+
+function parseColumnOrder(raw) {
+  const parts = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.split(",")
+      : [];
+  const out = [];
+  const seen = new Set();
+  for (const item of parts) {
+    const k = String(item || "").trim();
+    if (k && k in TASK_COLUMN_DEFS && !seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  for (const k of DEFAULT_COLUMN_ORDER) {
+    if (!seen.has(k)) {
+      seen.add(k);
+      out.push(k);
+    }
+  }
+  return out;
+}
 
 const DEFAULT_SETTINGS = {
   dateStyle: "emoji",
@@ -197,9 +233,19 @@ const MODULE_CSS = `
   cursor: pointer;
 }
 
-.btr-native-table th.is-sortable:hover {
+.btr-native-table th.is-sortable:hover,
+.btr-native-table th[data-col-key]:hover {
   color: var(--text-normal);
   background: var(--background-modifier-hover);
+}
+
+.btr-native-table th.btr-native-th-drop {
+  box-shadow: inset 2px 0 0 var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+}
+
+.btr-native-col-modal-row {
+  padding: 6px 0;
 }
 
 .btr-native-th-inner {
@@ -1834,6 +1880,74 @@ function getPluginClass(app) {
     }
   }
 
+  class ColumnOrderModal extends Modal {
+    constructor(app, initialOrder, initialCols, onApply) {
+      super(app);
+      this.order = [...initialOrder];
+      this.cols = { ...initialCols };
+      this.onApply = onApply;
+    }
+
+    onOpen() {
+      this.render();
+    }
+
+    render() {
+      const { contentEl } = this;
+      contentEl.empty();
+      contentEl.createEl("h3", { text: "Reorder & toggle task columns" });
+
+      this.order.forEach((key, idx) => {
+        const def = TASK_COLUMN_DEFS[key];
+        if (!def) return;
+        const setting = new Setting(contentEl).setName(def.label);
+        setting.settingEl.addClass("btr-native-col-modal-row");
+        if (def.toggleKey) {
+          setting.addToggle((tog) =>
+            tog.setValue(!!this.cols[key]).onChange((val) => {
+              this.cols[key] = val;
+            })
+          );
+        }
+        setting.addExtraButton((btn) => {
+          btn.setIcon("arrow-up").setTooltip("Move column left").setDisabled(idx === 0).onClick(() => {
+            if (idx <= 0) return;
+            [this.order[idx - 1], this.order[idx]] = [this.order[idx], this.order[idx - 1]];
+            this.render();
+          });
+        });
+        setting.addExtraButton((btn) => {
+          btn.setIcon("arrow-down").setTooltip("Move column right").setDisabled(idx === this.order.length - 1).onClick(() => {
+            if (idx >= this.order.length - 1) return;
+            [this.order[idx], this.order[idx + 1]] = [this.order[idx + 1], this.order[idx]];
+            this.render();
+          });
+        });
+      });
+
+      const actions = contentEl.createDiv({ cls: "modal-button-container" });
+      const resetBtn = actions.createEl("button", { text: "Reset defaults" });
+      resetBtn.addEventListener("click", () => {
+        this.order = [...DEFAULT_COLUMN_ORDER];
+        for (const k of DEFAULT_COLUMN_ORDER) {
+          if (TASK_COLUMN_DEFS[k].toggleKey) this.cols[k] = TASK_COLUMN_DEFS[k].defaultVisible;
+        }
+        this.render();
+      });
+      const cancelBtn = actions.createEl("button", { text: "Cancel" });
+      cancelBtn.addEventListener("click", () => this.close());
+      const saveBtn = actions.createEl("button", { cls: "mod-cta", text: "Apply" });
+      saveBtn.addEventListener("click", () => {
+        this.close();
+        this.onApply([...this.order], { ...this.cols });
+      });
+    }
+
+    onClose() {
+      this.contentEl.empty();
+    }
+  }
+
   function buildTaskRowsOptions(plugin) {
     return [
       {
@@ -1931,7 +2045,14 @@ function getPluginClass(app) {
           { type: "toggle", key: "showTags", displayName: "Tags", default: true },
           { type: "toggle", key: "showNote", displayName: "Source note", default: true },
           { type: "toggle", key: "showHeading", displayName: "Heading", default: false },
-          { type: "toggle", key: "showRecurrence", displayName: "Recurrence", default: false }
+          { type: "toggle", key: "showRecurrence", displayName: "Recurrence", default: false },
+          {
+            type: "text",
+            key: "taskColumnOrder",
+            displayName: "Column order",
+            default: DEFAULT_COLUMN_ORDER.join(", "),
+            placeholder: DEFAULT_COLUMN_ORDER.join(", ")
+          }
         ]
       }
     ];
@@ -1964,12 +2085,17 @@ function getPluginClass(app) {
       this.nativeFilterBtn = null;
       this.nativeFilterClickHandler = null;
       this._allowNativeFilterClick = false;
+      this.nativePropsBtn = null;
+      this.nativePropsClickHandler = null;
+      this._allowNativePropsClick = false;
       this.statusOverride = null;
       this.scopeOverride = null;
       this.subtaskOverride = null;
       this.groupOverride = null;
       this.sortOverride = null;
       this.sortDescOverride = null;
+      this.colOrderOverride = null;
+      this.colToggleOverrides = {};
       this.hasLoadedOnce = false;
       this.reloadTimer = null;
       this.generation = 0;
@@ -2006,6 +2132,7 @@ function getPluginClass(app) {
       this.setupNativeGroupBridge();
       this.setupNativeSortBridge();
       this.setupNativeFilterBridge();
+      this.setupNativePropertiesBridge();
       if (this.data) {
         this.scheduleReload(0);
       }
@@ -2017,7 +2144,8 @@ function getPluginClass(app) {
         ["nativeSearchBtn", "nativeSearchClickHandler"],
         ["nativeGroupBtn", "nativeGroupClickHandler"],
         ["nativeSortBtn", "nativeSortClickHandler"],
-        ["nativeFilterBtn", "nativeFilterClickHandler"]
+        ["nativeFilterBtn", "nativeFilterClickHandler"],
+        ["nativePropsBtn", "nativePropsClickHandler"]
       ]) {
         if (this[btnKey] && this[handlerKey]) {
           this[btnKey].removeEventListener("click", this[handlerKey], true);
@@ -2312,6 +2440,110 @@ function getPluginClass(app) {
       });
     }
 
+    currentCols() {
+      const out = { task: true };
+      for (const k of DEFAULT_COLUMN_ORDER) {
+        const def = TASK_COLUMN_DEFS[k];
+        if (!def?.toggleKey) continue;
+        out[k] = k in this.colToggleOverrides
+          ? this.colToggleOverrides[k]
+          : this.getFlag(def.toggleKey, def.defaultVisible);
+      }
+      return out;
+    }
+
+    currentColumnOrder() {
+      return this.colOrderOverride ?? parseColumnOrder(this.config?.get("taskColumnOrder"));
+    }
+
+    setColumnOrder(nextOrder) {
+      const normalized = parseColumnOrder(nextOrder);
+      this.colOrderOverride = normalized;
+      this.config?.set("taskColumnOrder", normalized.join(", "));
+      this.setupNativePropertiesBridge();
+      this.render();
+    }
+
+    moveColumnKey(colKey, delta) {
+      const order = [...this.currentColumnOrder()];
+      const idx = order.indexOf(colKey);
+      if (idx < 0) return;
+      const cols = this.currentCols();
+      const visible = order.filter((k) => k === "task" || cols[k]);
+      const vIdx = visible.indexOf(colKey);
+      const targetKey = visible[vIdx + delta];
+      if (!targetKey) return;
+      const targetIdx = order.indexOf(targetKey);
+      order.splice(idx, 1);
+      order.splice(targetIdx, 0, colKey);
+      this.setColumnOrder(order);
+    }
+
+    openColumnOrderModal() {
+      new ColumnOrderModal(this.app, this.currentColumnOrder(), this.currentCols(), (nextOrder, nextCols) => {
+        for (const k of DEFAULT_COLUMN_ORDER) {
+          const def = TASK_COLUMN_DEFS[k];
+          if (def?.toggleKey && k in nextCols) {
+            this.colToggleOverrides[k] = !!nextCols[k];
+            this.config?.set(def.toggleKey, !!nextCols[k]);
+          }
+        }
+        this.setColumnOrder(nextOrder);
+      }).open();
+    }
+
+    setupNativePropertiesBridge() {
+      const orderChanged = this.currentColumnOrder().join(",") !== DEFAULT_COLUMN_ORDER.join(",");
+      this.setupNativeMenuBridge({
+        selector: ".bases-toolbar-properties-menu :is([role=button], .text-icon-button, button)",
+        btnKey: "nativePropsBtn",
+        handlerKey: "nativePropsClickHandler",
+        allowKey: "_allowNativePropsClick",
+        isActive: orderChanged,
+        buildMenu: (menu, btn) => {
+          const cols = this.currentCols();
+          const order = this.currentColumnOrder();
+          for (const key of order) {
+            const def = TASK_COLUMN_DEFS[key];
+            if (!def?.toggleKey) continue;
+            menu.addItem((item) =>
+              item
+                .setTitle(`Column: ${def.label}`)
+                .setChecked(!!cols[key])
+                .onClick(() => {
+                  const nextVal = !cols[key];
+                  this.colToggleOverrides[key] = nextVal;
+                  this.config?.set(def.toggleKey, nextVal);
+                  this.render();
+                })
+            );
+          }
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("Reorder & toggle task columns...")
+              .setIcon("arrow-up-down")
+              .onClick(() => this.openColumnOrderModal())
+          );
+          if (orderChanged) {
+            menu.addItem((item) =>
+              item
+                .setTitle("Reset column order")
+                .setIcon("rotate-ccw")
+                .onClick(() => this.setColumnOrder(DEFAULT_COLUMN_ORDER))
+            );
+          }
+          menu.addSeparator();
+          menu.addItem((item) =>
+            item
+              .setTitle("Configure Base properties (Bases)...")
+              .setIcon("sliders-horizontal")
+              .onClick(() => this.triggerNativeToolbarButton(btn, "_allowNativePropsClick"))
+          );
+        }
+      });
+    }
+
     setupNativeSearchBridge() {
       const basesRoot = this.rootEl.closest(".bases-view")?.parentElement;
       const btn = basesRoot?.querySelector(".bases-toolbar-search :is([role=button], .text-icon-button)");
@@ -2354,6 +2586,8 @@ function getPluginClass(app) {
       this.groupOverride = null;
       this.sortOverride = null;
       this.sortDescOverride = null;
+      this.colOrderOverride = null;
+      this.colToggleOverrides = {};
       this.scheduleReload(this.hasLoadedOnce ? 40 : 0);
     }
 
@@ -2462,15 +2696,9 @@ function getPluginClass(app) {
       const sortDesc = this.currentTaskSortDesc();
       const useMarkdown = this.getFlag("renderMarkdown", this.plugin.settings.renderMarkdown);
 
-      const cols = {
-        due: this.getFlag("showDue", true),
-        scheduled: this.getFlag("showScheduled", true),
-        priority: this.getFlag("showPriority", true),
-        tags: this.getFlag("showTags", true),
-        note: this.getFlag("showNote", true),
-        heading: this.getFlag("showHeading", false),
-        recurrence: this.getFlag("showRecurrence", false)
-      };
+      const cols = this.currentCols();
+      const orderedKeys = this.currentColumnOrder();
+      const activeCols = orderedKeys.filter((k) => k === "task" || cols[k]);
 
       const baseProps = this.getActiveBaseProperties(cols.note);
       const tokens = this.searchQuery.toLowerCase().split(/\s+/).filter(Boolean);
@@ -2518,31 +2746,26 @@ function getPluginClass(app) {
       const doneHdrIcon = doneTh.createSpan({ cls: "btr-native-done-hdr" });
       setIcon(doneHdrIcon, "check-circle");
 
-      this.renderSortableHeader(theadRow, "Task", "text", sortKey, sortDesc, "btr-native-col-task");
-      if (cols.due) this.renderSortableHeader(theadRow, "Due", "due", sortKey, sortDesc, "btr-native-col-date");
-      if (cols.scheduled) this.renderSortableHeader(theadRow, "Scheduled", "scheduled", sortKey, sortDesc, "btr-native-col-date");
-      if (cols.priority) this.renderSortableHeader(theadRow, "Priority", "priority", sortKey, sortDesc);
-      if (cols.tags) theadRow.createEl("th", { text: "Tags" });
-      if (cols.recurrence) theadRow.createEl("th", { text: "Repeats" });
-      if (cols.note) this.renderSortableHeader(theadRow, "Note", "note", sortKey, sortDesc, "btr-native-col-note");
-      if (cols.heading) this.renderSortableHeader(theadRow, "Heading", "heading", sortKey, sortDesc, "btr-native-col-heading");
+      for (const colKey of activeCols) {
+        const def = TASK_COLUMN_DEFS[colKey];
+        if (!def) continue;
+        let th;
+        if (def.sortKey) {
+          th = this.renderSortableHeader(theadRow, def.headerLabel, def.sortKey, sortKey, sortDesc, def.headerCls);
+        } else {
+          th = theadRow.createEl("th", { text: def.headerLabel, cls: def.headerCls || "" });
+        }
+        th.dataset.colKey = colKey;
+        th.draggable = true;
+      }
+      this.setupHeaderDragReorder(theadRow);
 
       for (const propId of baseProps) {
         const displayName = this.config?.getDisplayName?.(propId) || propId.replace(/^(note|file|formula)\./, "");
         theadRow.createEl("th", { text: displayName, cls: "btr-native-col-prop" });
       }
 
-      const totalCols =
-        2 +
-        1 +
-        (cols.due ? 1 : 0) +
-        (cols.scheduled ? 1 : 0) +
-        (cols.priority ? 1 : 0) +
-        (cols.tags ? 1 : 0) +
-        (cols.recurrence ? 1 : 0) +
-        (cols.note ? 1 : 0) +
-        (cols.heading ? 1 : 0) +
-        baseProps.length;
+      const totalCols = 2 + activeCols.length + baseProps.length;
 
       const tbody = table.createEl("tbody");
       const newShownIds = [];
@@ -2670,7 +2893,7 @@ function getPluginClass(app) {
           if (taskCollapsed) continue;
           for (const row of tGroup.rows) {
             newShownIds.push(row.id);
-            this.renderTaskRow(tbody, row, { today, cols, baseProps, useMarkdown });
+            this.renderTaskRow(tbody, row, { today, activeCols, baseProps, useMarkdown });
           }
         }
       }
@@ -2718,6 +2941,7 @@ function getPluginClass(app) {
       this.setupNativeGroupBridge();
       this.setupNativeSortBridge();
       this.setupNativeFilterBridge();
+      this.setupNativePropertiesBridge();
 
       if (searchInputActive) {
         const input = this.rootEl.querySelector(".btr-native-search");
@@ -2735,12 +2959,12 @@ function getPluginClass(app) {
         const pills = bar.createDiv({ cls: "btr-native-pills" });
 
         const statusDefs = [
-          { id: "open", label: "Open" },
-          { id: "today", label: "Today" },
-          { id: "week", label: "Next 7 days" },
-          { id: "overdue", label: "Overdue" },
-          { id: "done", label: "Done" },
-          { id: "all", label: "All" }
+          { id: "open", label: "Open", icon: "circle-dashed-check", fallbackIcon: "circle-dashed" },
+          { id: "today", label: "Today", icon: "calendar-1" },
+          { id: "week", label: "Next 7 days", icon: "calendar-days" },
+          { id: "overdue", label: "Overdue", icon: "circle-exclamation-point", fallbackIcon: "circle-alert" },
+          { id: "done", label: "Done", icon: "circle-check" },
+          { id: "all", label: "All", icon: "list-todo" }
         ];
 
         for (const st of statusDefs) {
@@ -2750,6 +2974,11 @@ function getPluginClass(app) {
             attr: { role: "button", tabindex: "0", "aria-pressed": String(isActive) }
           });
           btn.dataset.status = st.id;
+          const iconEl = btn.createSpan({ cls: "text-button-icon" });
+          setIcon(iconEl, st.icon);
+          if (st.fallbackIcon && iconEl.childElementCount === 0) {
+            setIcon(iconEl, st.fallbackIcon);
+          }
           btn.createSpan({ cls: "text-button-label", text: st.label });
           btn.createSpan({ cls: "btr-native-pill-count", text: String(counts[st.id] ?? 0) });
           const activateStatus = () => {
@@ -2904,9 +3133,63 @@ function getPluginClass(app) {
         this.setupNativeSortBridge();
         this.render();
       });
+      return th;
     }
 
-    renderTaskRow(tbody, row, { today, cols, baseProps, useMarkdown }) {
+    setupHeaderDragReorder(theadRow) {
+      let dragKey = null;
+      theadRow.addEventListener("dragstart", (ev) => {
+        const th = ev.target?.closest?.("th[data-col-key]");
+        if (!th) return;
+        dragKey = th.dataset.colKey;
+        if (ev.dataTransfer) {
+          ev.dataTransfer.effectAllowed = "move";
+          ev.dataTransfer.setData("text/plain", dragKey);
+        }
+      });
+      theadRow.addEventListener("dragover", (ev) => {
+        if (!dragKey) return;
+        const th = ev.target?.closest?.("th[data-col-key]");
+        if (!th || th.dataset.colKey === dragKey) return;
+        ev.preventDefault();
+        for (const el of theadRow.querySelectorAll("th.btr-native-th-drop")) {
+          if (el !== th) el.classList.remove("btr-native-th-drop");
+        }
+        th.classList.add("btr-native-th-drop");
+      });
+      theadRow.addEventListener("dragleave", (ev) => {
+        const th = ev.target?.closest?.("th[data-col-key]");
+        if (th) th.classList.remove("btr-native-th-drop");
+      });
+      theadRow.addEventListener("drop", (ev) => {
+        const th = ev.target?.closest?.("th[data-col-key]");
+        const toKey = th?.dataset?.colKey;
+        for (const el of theadRow.querySelectorAll("th.btr-native-th-drop")) {
+          el.classList.remove("btr-native-th-drop");
+        }
+        if (!dragKey || !toKey || dragKey === toKey) {
+          dragKey = null;
+          return;
+        }
+        ev.preventDefault();
+        const order = [...this.currentColumnOrder()];
+        const fromIdx = order.indexOf(dragKey);
+        const toIdx = order.indexOf(toKey);
+        dragKey = null;
+        if (fromIdx < 0 || toIdx < 0) return;
+        const [moved] = order.splice(fromIdx, 1);
+        order.splice(toIdx, 0, moved);
+        this.setColumnOrder(order);
+      });
+      theadRow.addEventListener("dragend", () => {
+        dragKey = null;
+        for (const el of theadRow.querySelectorAll("th.btr-native-th-drop")) {
+          el.classList.remove("btr-native-th-drop");
+        }
+      });
+    }
+
+    renderTaskRow(tbody, row, { today, activeCols, baseProps, useMarkdown }) {
       const info = row.info;
       const isSelected = this.selected.has(row.id);
       const tr = tbody.createEl("tr", {
@@ -2937,88 +3220,10 @@ function getPluginClass(app) {
       });
       doneCb.checked = info.done;
 
-      // Task description
-      const taskTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-task" });
-      const taskWrap = taskTd.createDiv({ cls: "btr-native-task-wrap" });
-      const mdEl = taskWrap.createDiv({ cls: "btr-native-task-md" });
-      const displayText = info.text || "(empty task)";
-      if (useMarkdown) {
-        renderInlineMarkdownSync(mdEl, displayText);
-      } else {
-        mdEl.setText(displayText);
+      for (const colKey of activeCols) {
+        this.renderDefaultCell(tr, row, colKey, { today, useMarkdown });
       }
 
-      const actionsWrap = taskWrap.createDiv({ cls: "btr-native-task-actions" });
-
-      const editBtn = actionsWrap.createEl("button", {
-        type: "button",
-        cls: "clickable-icon btr-native-row-action-btn btr-native-edit-btn",
-        attr: { "aria-label": "Edit task" }
-      });
-      setIcon(editBtn, "pencil");
-      applyObsidianTooltip(editBtn, "Edit task");
-
-      const convertBtn = actionsWrap.createEl("button", {
-        type: "button",
-        cls: "clickable-icon btr-native-row-action-btn btr-native-convert-btn",
-        attr: { "aria-label": "Convert to TaskNote" }
-      });
-      setIcon(convertBtn, "file-plus");
-      applyObsidianTooltip(convertBtn, "Convert to TaskNote");
-
-      // Due date
-      if (cols.due) {
-        this.renderDateCell(tr, row, "due", info.dates.due, today);
-      }
-      // Scheduled date
-      if (cols.scheduled) {
-        this.renderDateCell(tr, row, "scheduled", info.dates.scheduled, today);
-      }
-      // Priority
-      if (cols.priority) {
-        const prioTd = tr.createEl("td", {
-          cls: "btr-native-cell btr-native-col-priority btr-native-editable",
-          attr: { "aria-label": "Edit priority" }
-        });
-        if (info.priority !== 2) {
-          const pill = prioTd.createSpan({ cls: `btr-native-prio-pill btr-native-prio-${info.priority}` });
-          if (PRIORITY_ICONS[info.priority]) {
-            const ic = pill.createSpan();
-            setIcon(ic, PRIORITY_ICONS[info.priority]);
-          }
-          pill.createSpan({ text: PRIORITY_LABELS[info.priority] });
-        } else {
-          prioTd.createSpan({ cls: "btr-native-date-empty", text: "Set..." });
-        }
-      }
-      // Tags
-      if (cols.tags) {
-        const tagsTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-tags" });
-        if (info.tags.length) {
-          const wrap = tagsTd.createDiv({ cls: "btr-native-tags-list" });
-          for (const tag of info.tags) {
-            const tagEl = wrap.createSpan({ cls: "tag", text: `#${tag}` });
-            tagEl.dataset.tagFilter = `#${tag}`;
-          }
-        }
-      }
-      // Recurrence
-      if (cols.recurrence) {
-        tr.createEl("td", { cls: "btr-native-cell btr-native-col-recurrence", text: info.recurrence || "" });
-      }
-      // Note
-      if (cols.note) {
-        const noteTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-note" });
-        noteTd.createEl("a", {
-          cls: "internal-link btr-native-note-link",
-          text: row.note,
-          href: row.path
-        });
-      }
-      // Heading
-      if (cols.heading) {
-        tr.createEl("td", { cls: "btr-native-cell btr-native-col-heading", text: row.heading });
-      }
       // Native Bases Properties from `order`
       for (const propId of baseProps) {
         const propTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-prop" });
@@ -3033,6 +3238,91 @@ function getPluginClass(app) {
             }
           }
         } catch (_) {}
+      }
+    }
+
+    renderDefaultCell(tr, row, colKey, { today, useMarkdown }) {
+      const info = row.info;
+      switch (colKey) {
+        case "task": {
+          const taskTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-task" });
+          const taskWrap = taskTd.createDiv({ cls: "btr-native-task-wrap" });
+          const mdEl = taskWrap.createDiv({ cls: "btr-native-task-md" });
+          const displayText = info.text || "(empty task)";
+          if (useMarkdown) {
+            renderInlineMarkdownSync(mdEl, displayText);
+          } else {
+            mdEl.setText(displayText);
+          }
+
+          const actionsWrap = taskWrap.createDiv({ cls: "btr-native-task-actions" });
+
+          const editBtn = actionsWrap.createEl("button", {
+            type: "button",
+            cls: "clickable-icon btr-native-row-action-btn btr-native-edit-btn",
+            attr: { "aria-label": "Edit task" }
+          });
+          setIcon(editBtn, "pencil");
+          applyObsidianTooltip(editBtn, "Edit task");
+
+          const convertBtn = actionsWrap.createEl("button", {
+            type: "button",
+            cls: "clickable-icon btr-native-row-action-btn btr-native-convert-btn",
+            attr: { "aria-label": "Convert to TaskNote" }
+          });
+          setIcon(convertBtn, "file-plus");
+          applyObsidianTooltip(convertBtn, "Convert to TaskNote");
+          break;
+        }
+        case "due":
+          this.renderDateCell(tr, row, "due", info.dates.due, today);
+          break;
+        case "scheduled":
+          this.renderDateCell(tr, row, "scheduled", info.dates.scheduled, today);
+          break;
+        case "priority": {
+          const prioTd = tr.createEl("td", {
+            cls: "btr-native-cell btr-native-col-priority btr-native-editable",
+            attr: { "aria-label": "Edit priority" }
+          });
+          if (info.priority !== 2) {
+            const pill = prioTd.createSpan({ cls: `btr-native-prio-pill btr-native-prio-${info.priority}` });
+            if (PRIORITY_ICONS[info.priority]) {
+              const ic = pill.createSpan();
+              setIcon(ic, PRIORITY_ICONS[info.priority]);
+            }
+            pill.createSpan({ text: PRIORITY_LABELS[info.priority] });
+          } else {
+            prioTd.createSpan({ cls: "btr-native-date-empty", text: "Set..." });
+          }
+          break;
+        }
+        case "tags": {
+          const tagsTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-tags" });
+          if (info.tags.length) {
+            const wrap = tagsTd.createDiv({ cls: "btr-native-tags-list" });
+            for (const tag of info.tags) {
+              const tagEl = wrap.createSpan({ cls: "tag", text: `#${tag}` });
+              tagEl.dataset.tagFilter = `#${tag}`;
+            }
+          }
+          break;
+        }
+        case "recurrence":
+          tr.createEl("td", { cls: "btr-native-cell btr-native-col-recurrence", text: info.recurrence || "" });
+          break;
+        case "note": {
+          const noteTd = tr.createEl("td", { cls: "btr-native-cell btr-native-col-note" });
+          noteTd.createEl("a", {
+            cls: "internal-link btr-native-note-link",
+            text: row.note,
+            href: row.path
+          });
+          break;
+        }
+        case "heading":
+          tr.createEl("td", { cls: "btr-native-cell btr-native-col-heading", text: row.heading });
+          break;
       }
     }
 
@@ -3213,6 +3503,45 @@ function getPluginClass(app) {
     }
 
     handleContextMenu(ev) {
+      const colTh = ev.target?.closest?.("th[data-col-key]");
+      if (colTh?.dataset?.colKey) {
+        ev.preventDefault();
+        const colKey = colTh.dataset.colKey;
+        const def = TASK_COLUMN_DEFS[colKey];
+        const cols = this.currentCols();
+        const visible = this.currentColumnOrder().filter((k) => k === "task" || cols[k]);
+        const vIdx = visible.indexOf(colKey);
+        const menu = new Menu();
+        menu.addItem((item) =>
+          item.setTitle("Move column left").setIcon("arrow-left").setDisabled(vIdx <= 0).onClick(() => {
+            this.moveColumnKey(colKey, -1);
+          })
+        );
+        menu.addItem((item) =>
+          item.setTitle("Move column right").setIcon("arrow-right").setDisabled(vIdx < 0 || vIdx >= visible.length - 1).onClick(() => {
+            this.moveColumnKey(colKey, 1);
+          })
+        );
+        if (def?.toggleKey) {
+          menu.addItem((item) =>
+            item.setTitle(`Hide "${def.headerLabel}" column`).setIcon("eye-off").onClick(() => {
+              this.colToggleOverrides[colKey] = false;
+              this.config?.set(def.toggleKey, false);
+              this.render();
+            })
+          );
+        }
+        menu.addSeparator();
+        menu.addItem((item) =>
+          item.setTitle("Reorder & toggle task columns...").setIcon("arrow-up-down").onClick(() => this.openColumnOrderModal())
+        );
+        menu.addItem((item) =>
+          item.setTitle("Reset column order").setIcon("rotate-ccw").onClick(() => this.setColumnOrder(DEFAULT_COLUMN_ORDER))
+        );
+        menu.showAtMouseEvent(ev);
+        return;
+      }
+
       const row = this.rowFromTarget(ev.target);
       if (!row) return;
       ev.preventDefault();
@@ -3943,7 +4272,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.22",
+        version: "1.0.24",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
