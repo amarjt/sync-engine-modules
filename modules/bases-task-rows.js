@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.41
+version: 1.0.42
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -265,16 +265,46 @@ const MODULE_CSS = `
   padding-bottom: 52px;
 }
 
+.btr-native-table tbody tr.btr-native-bulk-anchor-tr,
+.btr-native-table tbody tr.btr-native-bulk-anchor-tr td.btr-native-bulk-anchor-td {
+  height: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  line-height: 0;
+  font-size: 0;
+  background: transparent;
+}
+
 .btr-native-bulkbar-host {
+  position: relative;
+  height: 0;
+  overflow: visible;
+  z-index: 25;
+  pointer-events: none;
+}
+
+.btr-native-bulkbar-host .btr-native-bulkbar {
+  position: absolute;
+  top: 4px;
+  inset-inline-start: calc(var(--btr-select-col-w) + var(--size-4-2));
+  max-width: calc(100% - var(--btr-select-col-w) - var(--size-4-4));
+}
+
+.btr-native-bulkbar-host.is-fallback {
   position: sticky;
   bottom: 12px;
-  z-index: 20;
+  height: auto;
   display: flex;
   justify-content: center;
   padding-inline: var(--size-4-3);
   margin-top: 8px;
   margin-bottom: 12px;
-  pointer-events: none;
+}
+
+.btr-native-bulkbar-host.is-fallback .btr-native-bulkbar {
+  position: static;
+  max-width: 100%;
 }
 
 .btr-native-bulkbar {
@@ -283,7 +313,6 @@ const MODULE_CSS = `
   flex-wrap: nowrap;
   align-items: center;
   gap: 0 var(--size-2-1);
-  max-width: 100%;
   min-height: 32px;
   padding: 4px var(--size-2-3);
   border-radius: var(--radius-l, 10px);
@@ -291,6 +320,8 @@ const MODULE_CSS = `
   background: color-mix(in srgb, var(--background-primary) 92%, transparent);
   backdrop-filter: blur(10px);
   box-shadow: var(--shadow-s, 0 4px 16px rgba(0, 0, 0, 0.16));
+  font-size: var(--font-ui-small);
+  line-height: normal;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -305,8 +336,20 @@ const MODULE_CSS = `
   justify-content: center;
   color: var(--text-faint);
   --icon-size: 13px;
-  padding-inline: 2px;
+  padding: 4px 2px;
   flex-shrink: 0;
+  cursor: grab;
+  user-select: none;
+}
+
+.btr-native-bulkbar-grip:hover {
+  color: var(--text-muted);
+}
+
+.btr-native-bulkbar.is-dragging,
+.btr-native-bulkbar.is-dragging .btr-native-bulkbar-grip {
+  cursor: grabbing;
+  box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.24));
 }
 
 .btr-native-bulkbar-label {
@@ -2244,12 +2287,19 @@ function getPluginClass(app) {
       super(controller);
       this.type = VIEW_TYPE_ROWS;
       this.plugin = plugin;
+      if (!NativeTaskRowsBasesView._seq) NativeTaskRowsBasesView._seq = 0;
+      this.viewInstanceId = `v${++NativeTaskRowsBasesView._seq}`;
       this.rootEl = containerEl.createDiv({ cls: "btr-native-view" });
+      this.rootEl.dataset.btrViewId = this.viewInstanceId;
       this.allRows = [];
       this.baseBuckets = [];
       this.byId = new Map();
       this.shownIds = [];
       this.selected = new Set();
+      this.lastSelectedId = null;
+      this.customFloatPos = null;
+      this.floatPosStyleEl = null;
+      this._floatDragCleanup = null;
       this.collapsedGroups = new Set();
       this.trackedPaths = new Set();
       this.fileCache = new Map();
@@ -2334,6 +2384,14 @@ function getPluginClass(app) {
         }
         this[btnKey] = null;
         this[handlerKey] = null;
+      }
+      if (this._floatDragCleanup) {
+        this._floatDragCleanup();
+        this._floatDragCleanup = null;
+      }
+      if (this.floatPosStyleEl) {
+        this.floatPosStyleEl.remove();
+        this.floatPosStyleEl = null;
       }
       if (this.reloadTimer !== null) {
         window.clearTimeout(this.reloadTimer);
@@ -3032,7 +3090,10 @@ function getPluginClass(app) {
       for (const id of [...this.selected]) {
         const cur = this.byId.get(id);
         const prev = prevById.get(id);
-        if (!cur || cur.raw !== prev?.raw) this.selected.delete(id);
+        if (!cur || cur.raw !== prev?.raw) {
+          this.selected.delete(id);
+          if (this.lastSelectedId === id) this.lastSelectedId = null;
+        }
       }
 
       this.render();
@@ -3146,6 +3207,8 @@ function getPluginClass(app) {
       const tbody = table.createEl("tbody");
       const newShownIds = [];
       const visibleGroupIds = [];
+      let anchorTr = null;
+      let fallbackAnchorTr = null;
       let totalMatched = 0;
 
       // Aggregate per-note task progress across all tasks in each note (independent of Open/Today filter)
@@ -3271,7 +3334,11 @@ function getPluginClass(app) {
           if (taskCollapsed) continue;
           for (const row of tGroup.rows) {
             newShownIds.push(row.id);
-            this.renderTaskRow(tbody, row, { today, activeCols, baseProps, useMarkdown });
+            const tr = this.renderTaskRow(tbody, row, { today, activeCols, baseProps, useMarkdown });
+            if (this.selected.has(row.id)) {
+              fallbackAnchorTr = tr;
+              if (row.id === this.lastSelectedId) anchorTr = tr;
+            }
           }
         }
       }
@@ -3313,11 +3380,25 @@ function getPluginClass(app) {
         countEl.setText(`${totalMatched} ${totalMatched === 1 ? "task" : "tasks"} \xB7 ${scopedNotePaths.size} ${scopedNotePaths.size === 1 ? "note" : "notes"}`);
       }
 
+      const effectiveAnchorTr = anchorTr || fallbackAnchorTr;
       if (this.selected.size > 0) {
-        this.renderBulkBar(frag);
+        if (effectiveAnchorTr) {
+          this.renderAnchoredBulkBar(tbody, effectiveAnchorTr, totalCols);
+        } else {
+          this.renderBulkBar(frag, true);
+        }
       }
 
       this.rootEl.replaceChildren(frag);
+      if (this.selected.size > 0 && this.customFloatPos) {
+        const viewRect = this.rootEl.getBoundingClientRect();
+        if (viewRect.width > 0) {
+          this.updateFloatPosStyle({
+            left: viewRect.left + this.customFloatPos.relX,
+            top: viewRect.top + this.customFloatPos.relY
+          });
+        }
+      }
       this.syncSelectAllCheckbox();
       this.setupNativeSearchBridge();
       this.setupNativeGroupBridge();
@@ -3477,11 +3558,104 @@ function getPluginClass(app) {
       }
     }
 
-    renderBulkBar(parent) {
-      const host = parent.createDiv({ cls: "btr-native-bulkbar-host" });
+    updateFloatPosStyle(pos) {
+      const doc = this.rootEl?.ownerDocument || activeDocument;
+      if (!doc?.head) return;
+      if (!pos) {
+        if (this.floatPosStyleEl) this.floatPosStyleEl.textContent = "";
+        return;
+      }
+      if (!this.floatPosStyleEl || !this.floatPosStyleEl.isConnected) {
+        this.floatPosStyleEl = doc.head.querySelector(`style[data-btr-float="${this.viewInstanceId}"]`) ||
+          doc.head.createEl("style", { attr: { "data-btr-float": this.viewInstanceId } });
+      }
+      this.floatPosStyleEl.textContent =
+        `.btr-native-view[data-btr-view-id="${this.viewInstanceId}"] .btr-native-bulkbar-host.is-custom-pos .btr-native-bulkbar {` +
+        ` position: fixed; left: ${Math.round(pos.left)}px; top: ${Math.round(pos.top)}px; inset-inline-start: auto; margin: 0; max-width: calc(100vw - 24px); z-index: 40; }`;
+    }
+
+    renderAnchoredBulkBar(tbody, anchorTr, totalCols = 2) {
+      const tr = tbody.createEl("tr", { cls: "btr-native-bulk-anchor-tr" });
+      const td = tr.createEl("td", {
+        cls: "btr-native-bulk-anchor-td",
+        attr: { colspan: String(Math.max(1, totalCols)) }
+      });
+      anchorTr.parentNode?.insertBefore(tr, anchorTr.nextSibling);
+      this.renderBulkBar(td, false);
+    }
+
+    renderBulkBar(parent, isFallback = true) {
+      if (this._floatDragCleanup) {
+        this._floatDragCleanup();
+        this._floatDragCleanup = null;
+      }
+      const isCustom = !!this.customFloatPos;
+      const host = parent.createDiv({
+        cls: `btr-native-bulkbar-host${isFallback ? " is-fallback" : ""}${isCustom ? " is-custom-pos" : ""}`
+      });
       const bar = host.createDiv({ cls: "btr-native-bulkbar" });
-      const grip = bar.createSpan({ cls: "btr-native-bulkbar-grip", attr: { "aria-hidden": "true" } });
+      const grip = bar.createSpan({
+        cls: "btr-native-bulkbar-grip",
+        attr: { role: "button", tabindex: "0", "aria-label": "Drag to reposition (double-click to reset)" }
+      });
       setIcon(grip, "grip-vertical");
+      applyObsidianTooltip(grip, "Drag to reposition (double-click to reset)");
+      grip.addEventListener("dblclick", (e) => {
+        e.stopPropagation();
+        this.customFloatPos = null;
+        this.updateFloatPosStyle(null);
+        this.render();
+      });
+      grip.addEventListener("mousedown", (downEv) => {
+        if (downEv.button !== 0) return;
+        downEv.preventDefault();
+        const win = downEv.view || window;
+        const viewRect = this.rootEl.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        const offsetX = downEv.clientX - barRect.left;
+        const offsetY = downEv.clientY - barRect.top;
+        let dragging = false;
+
+        const cleanup = () => {
+          win.removeEventListener("mousemove", onMove);
+          win.removeEventListener("mouseup", onUp);
+          win.removeEventListener("blur", cleanup);
+          bar.classList.remove("is-dragging");
+          this._floatDragCleanup = null;
+        };
+        if (this._floatDragCleanup) this._floatDragCleanup();
+        this._floatDragCleanup = cleanup;
+
+        const onMove = (moveEv) => {
+          if (!bar.isConnected) {
+            cleanup();
+            return;
+          }
+          if (!dragging) {
+            if (Math.hypot(moveEv.clientX - downEv.clientX, moveEv.clientY - downEv.clientY) < 2) return;
+            dragging = true;
+            host.classList.add("is-custom-pos");
+            bar.classList.add("is-dragging");
+          }
+          moveEv.preventDefault();
+          const minX = viewRect.left + 8;
+          const maxX = Math.max(minX, viewRect.right - barRect.width - 8);
+          const minY = viewRect.top + 8;
+          const maxY = Math.max(minY, viewRect.bottom - barRect.height - 8);
+          const left = Math.min(maxX, Math.max(minX, moveEv.clientX - offsetX));
+          const top = Math.min(maxY, Math.max(minY, moveEv.clientY - offsetY));
+          this.customFloatPos = { relX: left - viewRect.left, relY: top - viewRect.top };
+          this.updateFloatPosStyle({ left, top });
+        };
+
+        const onUp = () => {
+          cleanup();
+        };
+
+        win.addEventListener("mousemove", onMove);
+        win.addEventListener("mouseup", onUp);
+        win.addEventListener("blur", cleanup);
+      });
       bar.createSpan({ cls: "btr-native-bulkbar-label", text: `${this.selected.size} selected` });
       bar.createSpan({ cls: "btr-native-bulkbar-sep" });
 
@@ -3520,7 +3694,7 @@ function getPluginClass(app) {
       setIcon(clearBtn, "x");
       applyObsidianTooltip(clearBtn, "Clear selection");
       const clearSelection = () => {
-        this.selected.clear();
+        this.clearSelectionState();
         this.render();
       };
       clearBtn.addEventListener("click", clearSelection);
@@ -3789,6 +3963,7 @@ function getPluginClass(app) {
           tr.createEl("td", { cls: "btr-native-cell btr-native-col-heading", text: row.heading });
           break;
       }
+      return tr;
     }
 
     renderDateCell(tr, row, field, value, today) {
@@ -3810,6 +3985,23 @@ function getPluginClass(app) {
       } else {
         td.createSpan({ cls: "btr-native-date-empty", text: "Set..." });
       }
+    }
+
+    setRowSelected(id, checked) {
+      if (checked) {
+        this.selected.add(id);
+        this.lastSelectedId = id;
+      } else {
+        this.selected.delete(id);
+        if (this.lastSelectedId === id) this.lastSelectedId = null;
+      }
+    }
+
+    clearSelectionState() {
+      this.selected.clear();
+      this.lastSelectedId = null;
+      this.customFloatPos = null;
+      this.updateFloatPosStyle(null);
     }
 
     rowFromTarget(target) {
@@ -3834,9 +4026,14 @@ function getPluginClass(app) {
 
       if (target.classList?.contains("btr-native-select-all")) {
         const checked = target.checked;
-        for (const id of this.shownIds) {
-          if (checked) this.selected.add(id);
-          else this.selected.delete(id);
+        if (checked) {
+          for (const id of this.shownIds) this.selected.add(id);
+          this.lastSelectedId = this.shownIds[0] || null;
+        } else {
+          for (const id of this.shownIds) {
+            this.selected.delete(id);
+            if (this.lastSelectedId === id) this.lastSelectedId = null;
+          }
         }
         this.render();
         return;
@@ -3846,8 +4043,7 @@ function getPluginClass(app) {
       if (!row) return;
 
       if (target.classList?.contains("btr-native-select")) {
-        if (target.checked) this.selected.add(row.id);
-        else this.selected.delete(row.id);
+        this.setRowSelected(row.id, target.checked);
         this.render();
         return;
       }
@@ -4037,8 +4233,7 @@ function getPluginClass(app) {
               .setTitle(isSel ? "Deselect task" : "Select task")
               .setIcon(isSel ? "square" : "check-square")
               .onClick(() => {
-                if (isSel) this.selected.delete(row.id);
-                else this.selected.add(row.id);
+                this.setRowSelected(row.id, !isSel);
                 this.render();
               })
           );
@@ -4049,6 +4244,7 @@ function getPluginClass(app) {
             menu.addItem((item) =>
               item.setTitle(`Select all visible (${this.shownIds.length})`).setIcon("list-checks").onClick(() => {
                 for (const id of this.shownIds) this.selected.add(id);
+                this.lastSelectedId = this.shownIds[0] || null;
                 this.render();
               })
             );
@@ -4057,7 +4253,7 @@ function getPluginClass(app) {
         if (this.selected.size > 0) {
           menu.addItem((item) =>
             item.setTitle(`Clear selection (${this.selected.size})`).setIcon("x").onClick(() => {
-              this.selected.clear();
+              this.clearSelectionState();
               this.render();
             })
           );
@@ -4390,7 +4586,7 @@ function getPluginClass(app) {
       const rows = this.getSelectedRows();
       if (!rows.length) return;
       await this.plugin.editRows(rows, mutation);
-      this.selected.clear();
+      this.clearSelectionState();
       this.scheduleReload(0);
     }
 
@@ -4414,7 +4610,7 @@ function getPluginClass(app) {
           : { type: "today", today };
 
       const res = await this.plugin.editRows(targetRows, mut);
-      this.selected.clear();
+      this.clearSelectionState();
       this.scheduleReload(0);
       if (res.written > 0) {
         const label = actionType === "done" ? "Completed" : actionType === "open" ? "Reopened" : "Moved to today";
@@ -4787,7 +4983,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.41",
+        version: "1.0.42",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
