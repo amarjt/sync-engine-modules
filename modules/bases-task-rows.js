@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.24
+version: 1.0.25
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -293,10 +293,11 @@ const MODULE_CSS = `
 }
 
 .btr-native-table th.btr-native-col-done,
+.btr-native-table td.btr-native-col-done,
 .btr-native-col-done {
-  width: 32px;
-  min-width: 32px;
-  padding-inline: 10px 4px;
+  width: 34px;
+  min-width: 34px;
+  padding-inline: 6px;
   text-align: center;
   vertical-align: middle;
   white-space: nowrap;
@@ -306,10 +307,13 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 17px;
+  height: 17px;
+  margin: 0 auto;
   vertical-align: middle;
   line-height: 0;
   color: var(--text-faint);
-  --icon-size: 13px;
+  --icon-size: 14px;
 }
 
 .btr-native-col-actions {
@@ -4272,7 +4276,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.24",
+        version: "1.0.25",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
