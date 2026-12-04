@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.36
+version: 1.0.38
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -262,28 +262,51 @@ const MODULE_CSS = `
 
 .btr-native-bulkbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: var(--size-4-2);
-  padding: var(--size-4-1) var(--size-4-3);
+  gap: 0 var(--size-2-2);
+  min-height: 30px;
+  padding: 3px var(--size-4-3) 3px var(--size-4-2);
   border-bottom: var(--border-width) solid var(--background-modifier-border);
-  background: var(--background-secondary);
+  background: color-mix(in srgb, var(--interactive-accent) 7%, var(--background-primary));
+  overflow-x: auto;
+  scrollbar-width: none;
   flex-shrink: 0;
 }
 
-.btr-native-bulkbar-label {
-  font-weight: var(--font-semibold);
-  color: var(--text-normal);
-  margin-inline-end: var(--size-4-1);
+.btr-native-bulkbar::-webkit-scrollbar {
+  display: none;
 }
 
-.btr-native-bulk-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  line-height: 1;
-  --icon-size: var(--icon-xs, 14px);
+.btr-native-bulkbar-label {
+  font-size: var(--font-ui-smaller);
+  font-weight: var(--font-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--interactive-accent);
+  white-space: nowrap;
+  padding-inline-end: var(--size-4-2);
+  margin-inline-end: var(--size-2-1);
+  border-inline-end: var(--border-width) solid var(--background-modifier-border);
+}
+
+.btr-native-bulkbar .btr-native-bulk-btn {
+  margin: 0;
+  padding-block: 2px;
+  min-height: 22px;
+  line-height: 1.2;
+}
+
+.btr-native-bulkbar .btr-native-bulk-btn .text-button-label {
+  padding-inline-end: 0;
+}
+
+.btr-native-bulkbar .btr-native-bulk-clear {
+  margin-inline-start: auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  --icon-size: 14px;
 }
 
 .btr-native-scroll {
@@ -3423,11 +3446,20 @@ function getPluginClass(app) {
       bar.createSpan({ cls: "btr-native-bulkbar-label", text: `${this.selected.size} selected` });
 
       const addBtn = (label, icon, onClick) => {
-        const btn = bar.createEl("button", { type: "button", cls: "btr-native-bulk-btn" });
-        const ic = btn.createSpan();
+        const btn = bar.createDiv({
+          cls: "text-icon-button btr-native-bulk-btn",
+          attr: { role: "button", tabindex: "0" }
+        });
+        const ic = btn.createSpan({ cls: "text-button-icon" });
         setIcon(ic, icon);
-        btn.createSpan({ text: label });
+        btn.createSpan({ cls: "text-button-label", text: label });
         btn.addEventListener("click", onClick);
+        btn.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onClick(e);
+          }
+        });
       };
 
       addBtn("Complete", "check", () => this.runBulkAction("done"));
@@ -3439,9 +3471,22 @@ function getPluginClass(app) {
         }).open();
       });
       addBtn("Priority...", "flag", (ev) => this.openPriorityMenu(ev, this.getSelectedRows()));
-      addBtn("Clear", "x", () => {
+      const clearBtn = bar.createDiv({
+        cls: "clickable-icon btr-native-bulk-clear",
+        attr: { role: "button", tabindex: "0", "aria-label": "Clear selection" }
+      });
+      setIcon(clearBtn, "x");
+      applyObsidianTooltip(clearBtn, "Clear selection");
+      const clearSelection = () => {
         this.selected.clear();
         this.render();
+      };
+      clearBtn.addEventListener("click", clearSelection);
+      clearBtn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          clearSelection();
+        }
       });
     }
 
@@ -4650,7 +4695,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.36",
+        version: "1.0.38",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
