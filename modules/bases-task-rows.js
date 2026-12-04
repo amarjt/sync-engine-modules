@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.29
+version: 1.0.30
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -107,6 +107,7 @@ function normalizeSettings(raw) {
 const MODULE_CSS = `
 /* Tasks Bases (Sync Engine Module) — Native Obsidian Bases Styling */
 .btr-native-view {
+  --btr-select-col-w: 32px;
   display: block;
   width: 100%;
   height: 100%;
@@ -118,8 +119,9 @@ const MODULE_CSS = `
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--size-4-2);
-  padding: var(--size-4-1) var(--size-4-3);
+  gap: 0 var(--size-4-2);
+  min-height: 36px;
+  padding: 0 var(--size-4-3) 0 0;
   border-bottom: var(--border-width) solid var(--background-modifier-border);
   background: var(--background-primary);
 }
@@ -129,6 +131,7 @@ const MODULE_CSS = `
   flex-wrap: wrap;
   align-items: center;
   column-gap: var(--size-2-2);
+  padding-block: var(--size-4-1);
   flex-shrink: 0;
 }
 
@@ -149,30 +152,49 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   gap: var(--size-4-2);
+  margin-block: var(--size-4-1);
   margin-inline-start: auto;
   flex-shrink: 0;
 }
 
 .btr-native-collapse-slot {
+  box-sizing: border-box;
+  width: var(--btr-select-col-w);
+  min-width: var(--btr-select-col-w);
+  max-width: var(--btr-select-col-w);
+  padding: 0;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  align-self: stretch;
   flex-shrink: 0;
-  padding-inline-end: var(--size-4-2);
   border-inline-end: var(--border-width) solid var(--background-modifier-border);
+  background: color-mix(in srgb, var(--background-secondary) 45%, transparent);
 }
 
 .btr-native-collapse-slot:empty {
   display: none;
 }
 
+.btr-native-collapse-slot:empty + *,
+.btr-native-quickbar > .btr-native-search-wrap:first-child {
+  margin-inline-start: var(--size-4-3);
+}
+
 .btr-native-collapse-btn {
-  padding: var(--size-2-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap {
   flex: 1 1 200px;
   min-width: 180px;
   width: auto;
+  margin-block: var(--size-4-1);
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search {
@@ -363,9 +385,11 @@ const MODULE_CSS = `
 
 .btr-native-table th.btr-native-col-select,
 .btr-native-col-select {
-  width: 26px;
-  min-width: 26px;
-  padding-inline: 5px;
+  box-sizing: border-box;
+  width: var(--btr-select-col-w);
+  min-width: var(--btr-select-col-w);
+  max-width: var(--btr-select-col-w);
+  padding-inline: 0;
   text-align: center;
   vertical-align: middle;
   white-space: nowrap;
@@ -779,10 +803,18 @@ const MODULE_CSS = `
   border-bottom: var(--border-width) solid var(--background-modifier-border);
 }
 
+.btr-native-group-row td.btr-native-col-select.btr-native-group-chev-cell {
+  padding: 8px 0 5px;
+  text-align: center;
+  background: var(--background-secondary);
+}
+
 .btr-native-group-chevron {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   vertical-align: middle;
-  margin-inline-end: 6px;
+  margin: 0;
   color: var(--text-muted);
   --icon-size: 13px;
 }
@@ -892,6 +924,12 @@ const MODULE_CSS = `
   color: var(--text-accent);
   background: color-mix(in srgb, var(--background-secondary) 80%, var(--interactive-accent) 6%);
   border-bottom: var(--border-width) solid var(--background-modifier-border);
+}
+
+.btr-native-base-group-row td.btr-native-col-select.btr-native-group-chev-cell {
+  padding: 9px 0 5px;
+  text-align: center;
+  background: color-mix(in srgb, var(--background-secondary) 80%, var(--interactive-accent) 6%);
 }
 
 .btr-native-task-md mark {
@@ -3042,9 +3080,10 @@ function getPluginClass(app) {
           visibleGroupIds.push(baseGroupId);
           const baseGrpTr = tbody.createEl("tr", { cls: "btr-native-base-group-row" });
           baseGrpTr.dataset.groupToggle = baseGroupId;
-          const baseGrpTd = baseGrpTr.createEl("td", { attr: { colspan: String(totalCols) } });
-          const chev = baseGrpTd.createSpan({ cls: "btr-native-group-chevron" });
+          const baseChevTd = baseGrpTr.createEl("td", { cls: "btr-native-col-select btr-native-group-chev-cell" });
+          const chev = baseChevTd.createSpan({ cls: "btr-native-group-chevron" });
           setIcon(chev, baseCollapsed ? "chevron-right" : "chevron-down");
+          const baseGrpTd = baseGrpTr.createEl("td", { attr: { colspan: String(Math.max(1, totalCols - 1)) } });
           const labelSpan = baseGrpTd.createSpan();
           if (bucket.hasKey && bucket.keyVal && typeof bucket.keyVal.renderTo === "function") {
             try {
@@ -3069,11 +3108,12 @@ function getPluginClass(app) {
             visibleGroupIds.push(taskGroupId);
             const grpTr = tbody.createEl("tr", { cls: "btr-native-group-row" });
             grpTr.dataset.groupToggle = taskGroupId;
-            const grpTd = grpTr.createEl("td", { attr: { colspan: String(totalCols) } });
+            const grpChevTd = grpTr.createEl("td", { cls: "btr-native-col-select btr-native-group-chev-cell" });
+            const chev = grpChevTd.createSpan({ cls: "btr-native-group-chevron" });
+            setIcon(chev, taskCollapsed ? "chevron-right" : "chevron-down");
+            const grpTd = grpTr.createEl("td", { attr: { colspan: String(Math.max(1, totalCols - 1)) } });
             const inner = grpTd.createDiv({ cls: "btr-native-group-inner" });
             const main = inner.createDiv({ cls: "btr-native-group-main" });
-            const chev = main.createSpan({ cls: "btr-native-group-chevron" });
-            setIcon(chev, taskCollapsed ? "chevron-right" : "chevron-down");
             const firstRow = tGroup.rows[0];
             if (taskGroupBy === "note" && firstRow?.path) {
               const link = main.createEl("a", {
@@ -4534,7 +4574,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.29",
+        version: "1.0.30",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
