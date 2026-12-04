@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.33
+version: 1.0.35
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -230,8 +230,7 @@ const MODULE_CSS = `
   --input-height: 26px;
   flex: 1 1 140px;
   min-width: 110px;
-  max-width: 260px;
-  width: auto;
+  width: 100%;
   height: 26px;
   min-height: 26px;
   margin: 0;
@@ -243,6 +242,16 @@ const MODULE_CSS = `
   min-height: 26px;
   padding-block: 0;
   font-size: var(--font-ui-smaller);
+}
+
+.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search:hover {
+  background-color: var(--background-modifier-form-field);
+  transition: none;
+}
+
+.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search:not(:focus):hover {
+  border-color: var(--background-modifier-border);
+  box-shadow: none;
 }
 
 .btr-native-meta-count {
@@ -759,12 +768,27 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 1px 7px;
+  padding: 2px 7px;
+  line-height: 1.25;
   border-radius: var(--radius-s);
   font-size: var(--font-ui-smaller);
   font-weight: var(--font-medium);
   white-space: nowrap;
   transition: box-shadow 60ms ease;
+}
+
+.btr-native-prio-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+  --icon-size: 13px;
+}
+
+.btr-native-prio-label {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.2;
 }
 
 .btr-native-prio-5 {
@@ -3643,10 +3667,10 @@ function getPluginClass(app) {
           if (info.priority !== 2) {
             const pill = prioTd.createSpan({ cls: `btr-native-prio-pill btr-native-prio-${info.priority}` });
             if (PRIORITY_ICONS[info.priority]) {
-              const ic = pill.createSpan();
+              const ic = pill.createSpan({ cls: "btr-native-prio-icon" });
               setIcon(ic, PRIORITY_ICONS[info.priority]);
             }
-            pill.createSpan({ text: PRIORITY_LABELS[info.priority] });
+            pill.createSpan({ cls: "btr-native-prio-label", text: PRIORITY_LABELS[info.priority] });
           } else {
             prioTd.createSpan({ cls: "btr-native-date-empty", text: "Set..." });
           }
@@ -4627,7 +4651,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.33",
+        version: "1.0.35",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
