@@ -1,8 +1,8 @@
 /*!
-name: Bases Task Rows
+name: Tasks Bases
 icon: list-checks
-description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.21
+description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
+version: 1.0.22
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -69,7 +69,7 @@ function normalizeSettings(raw) {
 }
 
 const MODULE_CSS = `
-/* Bases Task Rows (Sync Engine Module) — Native Obsidian Bases Styling */
+/* Tasks Bases (Sync Engine Module) — Native Obsidian Bases Styling */
 .btr-native-view {
   display: block;
   width: 100%;
@@ -3597,7 +3597,7 @@ function getPluginClass(app) {
       const { containerEl } = this;
       containerEl.empty();
 
-      new Setting(containerEl).setName("Bases Task Rows").setHeading();
+      new Setting(containerEl).setName("Tasks Bases").setHeading();
 
       new Setting(containerEl)
         .setName("Done date when completing a task")
@@ -3686,7 +3686,7 @@ function getPluginClass(app) {
       }
 
       this.registerBasesView(VIEW_TYPE_ROWS, {
-        name: "Tasks Row",
+        name: "Tasks Bases",
         icon: "list-checks",
         factory: (controller, containerEl) => new NativeTaskRowsBasesView(controller, containerEl, this),
         options: () => buildTaskRowsOptions(this)
@@ -3878,7 +3878,7 @@ function getPluginClass(app) {
         folderPath === "/" || folderPath === ""
           ? ""
           : `filters:\n  and:\n    - file.inFolder(${JSON.stringify(folderPath)})\n`;
-      const yaml = `${filterBlock}views:\n  - type: ${VIEW_TYPE_ROWS}\n    name: Tasks Row\n    status: open\n    taskGroupBy: note\n    taskSort: due\n`;
+      const yaml = `${filterBlock}views:\n  - type: ${VIEW_TYPE_ROWS}\n    name: Tasks Bases\n    status: open\n    taskGroupBy: note\n    taskSort: due\n`;
       const created = await this.app.vault.create(basePath, yaml);
       await this.app.workspace.getLeaf(false).openFile(created);
     }
@@ -3942,8 +3942,8 @@ export default class BasesTaskRowsSyncModule {
 
       const manifest = {
         id: MODULE_ID,
-        name: "Bases Task Rows",
-        version: "1.0.21",
+        name: "Tasks Bases",
+        version: "1.0.22",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
@@ -4005,7 +4005,7 @@ export default class BasesTaskRowsSyncModule {
       }
     } catch (err) {
       console.error(`[${MODULE_ID}] Failed to start Sync Engine module:`, err);
-      if (NoticeCtor) new NoticeCtor(`Bases Task Rows module error: ${err?.message || err}`);
+      if (NoticeCtor) new NoticeCtor(`Tasks Bases module error: ${err?.message || err}`);
       throw err;
     }
   };
