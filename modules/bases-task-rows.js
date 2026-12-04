@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.31
+version: 1.0.33
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -137,16 +137,24 @@ const MODULE_CSS = `
 }
 
 .btr-native-quickbar {
+  --input-height: 26px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 2px var(--size-4-2);
+  gap: 0 var(--size-4-2);
+  min-height: 26px;
   width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.btr-native-quickbar::-webkit-scrollbar {
+  display: none;
 }
 
 .btr-native-pills {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   column-gap: var(--size-2-2);
   padding: 0;
@@ -158,6 +166,23 @@ const MODULE_CSS = `
   padding-block: 2px;
   min-height: 22px;
   line-height: 1.2;
+}
+
+.btr-native-quickbar .btr-native-pill.is-active,
+.btr-native-quickbar .btr-native-pill.is-active:hover {
+  color: var(--interactive-accent);
+  background-color: var(--background-modifier-active-hover, color-mix(in srgb, var(--interactive-accent) 14%, transparent));
+  box-shadow: inset 0 0 0 var(--border-width) color-mix(in srgb, var(--interactive-accent) 32%, transparent);
+  font-weight: var(--font-medium);
+}
+
+.btr-native-quickbar .btr-native-pill.is-active .text-button-icon,
+.btr-native-quickbar .btr-native-pill.is-active:hover .text-button-icon {
+  color: var(--interactive-accent);
+}
+
+.btr-native-quickbar .btr-native-pill.is-active .btr-native-pill-count {
+  opacity: 0.85;
 }
 
 .btr-native-pill-count {
@@ -202,14 +227,22 @@ const MODULE_CSS = `
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap {
-  flex: 1 1 200px;
-  min-width: 180px;
+  --input-height: 26px;
+  flex: 1 1 140px;
+  min-width: 110px;
+  max-width: 260px;
   width: auto;
+  height: 26px;
+  min-height: 26px;
   margin: 0;
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search {
   width: 100%;
+  height: 26px;
+  min-height: 26px;
+  padding-block: 0;
+  font-size: var(--font-ui-smaller);
 }
 
 .btr-native-meta-count {
@@ -4594,7 +4627,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.31",
+        version: "1.0.33",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
