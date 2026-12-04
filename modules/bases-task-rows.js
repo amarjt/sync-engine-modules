@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.42
+version: 1.0.43
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -265,54 +265,31 @@ const MODULE_CSS = `
   padding-bottom: 52px;
 }
 
-.btr-native-table tbody tr.btr-native-bulk-anchor-tr,
-.btr-native-table tbody tr.btr-native-bulk-anchor-tr td.btr-native-bulk-anchor-td {
-  height: 0;
-  padding: 0;
-  margin: 0;
-  border: 0;
-  line-height: 0;
-  font-size: 0;
-  background: transparent;
-}
-
 .btr-native-bulkbar-host {
   position: relative;
   height: 0;
+  width: 100%;
   overflow: visible;
-  z-index: 25;
+  z-index: 30;
   pointer-events: none;
 }
 
-.btr-native-bulkbar-host .btr-native-bulkbar {
-  position: absolute;
-  top: 4px;
-  inset-inline-start: calc(var(--btr-select-col-w) + var(--size-4-2));
-  max-width: calc(100% - var(--btr-select-col-w) - var(--size-4-4));
-}
-
-.btr-native-bulkbar-host.is-fallback {
+.btr-native-bulkbar-host.is-custom-pos {
   position: sticky;
-  bottom: 12px;
-  height: auto;
-  display: flex;
-  justify-content: center;
-  padding-inline: var(--size-4-3);
-  margin-top: 8px;
-  margin-bottom: 12px;
-}
-
-.btr-native-bulkbar-host.is-fallback .btr-native-bulkbar {
-  position: static;
-  max-width: 100%;
+  top: 0;
+  left: 0;
 }
 
 .btr-native-bulkbar {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
   pointer-events: auto;
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
   gap: 0 var(--size-2-1);
+  max-width: calc(100% - 16px);
   min-height: 32px;
   padding: 4px var(--size-2-3);
   border-radius: var(--radius-l, 10px);
@@ -3381,23 +3358,18 @@ function getPluginClass(app) {
       }
 
       const effectiveAnchorTr = anchorTr || fallbackAnchorTr;
+      let bulkBarRefs = null;
       if (this.selected.size > 0) {
-        if (effectiveAnchorTr) {
-          this.renderAnchoredBulkBar(tbody, effectiveAnchorTr, totalCols);
-        } else {
-          this.renderBulkBar(frag, true);
+        bulkBarRefs = this.renderBulkBar(frag);
+        const scrollFirstChild = scrollEl;
+        if (scrollFirstChild?.parentNode === frag) {
+          frag.insertBefore(bulkBarRefs.host, scrollFirstChild);
         }
       }
 
       this.rootEl.replaceChildren(frag);
-      if (this.selected.size > 0 && this.customFloatPos) {
-        const viewRect = this.rootEl.getBoundingClientRect();
-        if (viewRect.width > 0) {
-          this.updateFloatPosStyle({
-            left: viewRect.left + this.customFloatPos.relX,
-            top: viewRect.top + this.customFloatPos.relY
-          });
-        }
+      if (bulkBarRefs) {
+        this.positionBulkBar(bulkBarRefs, effectiveAnchorTr);
       }
       this.syncSelectAllCheckbox();
       this.setupNativeSearchBridge();
@@ -3570,28 +3542,61 @@ function getPluginClass(app) {
           doc.head.createEl("style", { attr: { "data-btr-float": this.viewInstanceId } });
       }
       this.floatPosStyleEl.textContent =
-        `.btr-native-view[data-btr-view-id="${this.viewInstanceId}"] .btr-native-bulkbar-host.is-custom-pos .btr-native-bulkbar {` +
-        ` position: fixed; left: ${Math.round(pos.left)}px; top: ${Math.round(pos.top)}px; inset-inline-start: auto; margin: 0; max-width: calc(100vw - 24px); z-index: 40; }`;
+        `.btr-native-view[data-btr-view-id="${this.viewInstanceId}"] .btr-native-bulkbar-host .btr-native-bulkbar {` +
+        ` left: ${Math.round(pos.left)}px; top: ${Math.round(pos.top)}px; inset-inline-start: auto; }`;
     }
 
-    renderAnchoredBulkBar(tbody, anchorTr, totalCols = 2) {
-      const tr = tbody.createEl("tr", { cls: "btr-native-bulk-anchor-tr" });
-      const td = tr.createEl("td", {
-        cls: "btr-native-bulk-anchor-td",
-        attr: { colspan: String(Math.max(1, totalCols)) }
-      });
-      anchorTr.parentNode?.insertBefore(tr, anchorTr.nextSibling);
-      this.renderBulkBar(td, false);
+    positionBulkBar(bulkBarRefs, effectiveAnchorTr) {
+      const { host, bar } = bulkBarRefs;
+      const viewRect = this.rootEl?.getBoundingClientRect?.();
+      const barRect = bar?.getBoundingClientRect?.();
+      if (!viewRect || viewRect.width <= 0 || !barRect) return;
+
+      const viewW = this.rootEl.clientWidth || viewRect.width;
+      const viewH = this.rootEl.clientHeight || viewRect.height;
+      const barW = barRect.width || 360;
+      const barH = barRect.height || 34;
+
+      if (this.customFloatPos) {
+        host.classList.add("is-custom-pos");
+        const maxX = Math.max(8, viewW - barW - 8);
+        const maxY = Math.max(8, viewH - barH - 8);
+        const left = Math.min(maxX, Math.max(8, this.customFloatPos.relX));
+        const top = Math.min(maxY, Math.max(8, this.customFloatPos.relY));
+        this.updateFloatPosStyle({ left, top });
+        return;
+      }
+
+      host.classList.remove("is-custom-pos");
+      if (effectiveAnchorTr?.isConnected) {
+        const rowRect = effectiveAnchorTr.getBoundingClientRect();
+        const selectRect = effectiveAnchorTr.querySelector(".btr-native-col-select")?.getBoundingClientRect?.();
+        const selRight = selectRect ? (selectRect.right - viewRect.left) : 30;
+        const maxLeft = Math.max(8, this.rootEl.scrollLeft + viewW - barW - 8);
+        const left = Math.min(maxLeft, Math.max(8, this.rootEl.scrollLeft + selRight + 8));
+
+        const belowTop = this.rootEl.scrollTop + (rowRect.bottom - viewRect.top) + 4;
+        const aboveTop = this.rootEl.scrollTop + (rowRect.top - viewRect.top) - barH - 4;
+        const overflowsBottom = rowRect.bottom + 4 + barH > viewRect.bottom - 6;
+        const fitsAbove = rowRect.top - viewRect.top > barH + 38;
+        const top = overflowsBottom && fitsAbove ? aboveTop : belowTop;
+
+        this.updateFloatPosStyle({ left, top: Math.max(4, top) });
+      } else {
+        const left = Math.max(8, this.rootEl.scrollLeft + Math.round((viewW - barW) / 2));
+        const top = Math.max(8, this.rootEl.scrollTop + viewH - barH - 12);
+        this.updateFloatPosStyle({ left, top });
+      }
     }
 
-    renderBulkBar(parent, isFallback = true) {
+    renderBulkBar(parent) {
       if (this._floatDragCleanup) {
         this._floatDragCleanup();
         this._floatDragCleanup = null;
       }
       const isCustom = !!this.customFloatPos;
       const host = parent.createDiv({
-        cls: `btr-native-bulkbar-host${isFallback ? " is-fallback" : ""}${isCustom ? " is-custom-pos" : ""}`
+        cls: `btr-native-bulkbar-host${isCustom ? " is-custom-pos" : ""}`
       });
       const bar = host.createDiv({ cls: "btr-native-bulkbar" });
       const grip = bar.createSpan({
@@ -3614,6 +3619,8 @@ function getPluginClass(app) {
         const barRect = bar.getBoundingClientRect();
         const offsetX = downEv.clientX - barRect.left;
         const offsetY = downEv.clientY - barRect.top;
+        const viewW = this.rootEl.clientWidth || viewRect.width;
+        const viewH = this.rootEl.clientHeight || viewRect.height;
         let dragging = false;
 
         const cleanup = () => {
@@ -3638,14 +3645,12 @@ function getPluginClass(app) {
             bar.classList.add("is-dragging");
           }
           moveEv.preventDefault();
-          const minX = viewRect.left + 8;
-          const maxX = Math.max(minX, viewRect.right - barRect.width - 8);
-          const minY = viewRect.top + 8;
-          const maxY = Math.max(minY, viewRect.bottom - barRect.height - 8);
-          const left = Math.min(maxX, Math.max(minX, moveEv.clientX - offsetX));
-          const top = Math.min(maxY, Math.max(minY, moveEv.clientY - offsetY));
-          this.customFloatPos = { relX: left - viewRect.left, relY: top - viewRect.top };
-          this.updateFloatPosStyle({ left, top });
+          const maxX = Math.max(8, viewW - barRect.width - 8);
+          const maxY = Math.max(8, viewH - barRect.height - 8);
+          const relX = Math.min(maxX, Math.max(8, (moveEv.clientX - viewRect.left) - offsetX));
+          const relY = Math.min(maxY, Math.max(8, (moveEv.clientY - viewRect.top) - offsetY));
+          this.customFloatPos = { relX, relY };
+          this.updateFloatPosStyle({ left: relX, top: relY });
         };
 
         const onUp = () => {
@@ -3704,6 +3709,7 @@ function getPluginClass(app) {
           clearSelection();
         }
       });
+      return { host, bar };
     }
 
     renderSortableHeader(tr, label, key, activeSort, sortDesc, extraCls = "") {
@@ -4983,7 +4989,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.42",
+        version: "1.0.43",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
