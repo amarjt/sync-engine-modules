@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.26
+version: 1.0.29
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -156,6 +156,17 @@ const MODULE_CSS = `
 .btr-native-collapse-slot {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
+  padding-inline-end: var(--size-4-2);
+  border-inline-end: var(--border-width) solid var(--background-modifier-border);
+}
+
+.btr-native-collapse-slot:empty {
+  display: none;
+}
+
+.btr-native-collapse-btn {
+  padding: var(--size-2-1);
 }
 
 .btr-native-view .search-input-container.btr-native-search-wrap {
@@ -239,58 +250,78 @@ const MODULE_CSS = `
   background: var(--background-modifier-hover);
 }
 
-.btr-native-table th.btr-native-th-drop {
-  box-shadow: inset 2px 0 0 var(--interactive-accent);
-  background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+.btr-native-table thead tr.btr-native-is-reordering,
+.btr-native-table thead tr.btr-native-is-reordering th {
+  cursor: grabbing;
+}
+
+.btr-native-table th.btr-native-th-dragging {
+  opacity: 0.55;
+  background: var(--background-modifier-active-hover, var(--background-modifier-hover));
+}
+
+.btr-native-table th.btr-native-th-drop-left {
+  box-shadow: inset 3px 0 0 var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+}
+
+.btr-native-table th.btr-native-th-drop-right {
+  box-shadow: inset -3px 0 0 var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
 }
 
 .menu.btr-native-props-menu {
-  min-width: 260px;
+  width: 268px;
+  min-width: 240px;
   max-width: 300px;
+  max-height: min(480px, 78vh);
 }
 
 .btr-native-props-menu .menu-scroll {
-  padding: var(--size-4-1);
+  padding: 0;
+  overflow-y: auto;
+  max-height: min(480px, 78vh);
 }
 
 .btr-native-props-menu .bases-toolbar-menu-container {
   max-width: none;
+  width: 100%;
 }
 
 .btr-native-props-menu .search-input-container {
-  margin: 0 var(--size-2-1) var(--size-2-1);
+  margin: var(--size-4-1) var(--size-4-1) 0;
+  width: auto;
 }
 
 .btr-native-props-menu .btr-native-prop-row {
   cursor: pointer;
 }
 
+.btr-native-props-menu .btr-native-prop-checkbox {
+  margin: 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.btr-native-props-menu .btr-native-prop-checkbox:disabled {
+  cursor: default;
+}
+
 .btr-native-props-menu .btr-native-prop-grip {
-  color: var(--text-faint);
   --icon-size: var(--icon-xs, 14px);
+  flex-shrink: 0;
 }
 
-.btr-native-props-menu .bases-property-visibility-button {
-  opacity: 0.78;
+.btr-native-props-menu .suggestion-item.btr-native-prop-dragging {
+  background: var(--background-modifier-active-hover, var(--background-modifier-hover));
+  box-shadow: 0 0 0 1px var(--interactive-accent);
+  opacity: 0.94;
 }
 
-.btr-native-props-menu .suggestion-item.mod-hidden .bases-property-visibility-button {
-  opacity: 0.55;
-}
-
-.btr-native-props-menu .suggestion-item:hover .bases-property-visibility-button {
-  opacity: 1;
-}
-
-.btr-native-props-menu .suggestion-item.btr-native-prop-drop {
-  box-shadow: inset 0 2px 0 var(--interactive-accent);
-  background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
-}
-
-.btr-native-props-menu .btr-native-props-actions {
-  margin-top: var(--size-2-2);
-  padding-top: var(--size-2-2);
-  border-top: var(--border-width) solid var(--background-modifier-border);
+.btr-native-props-menu .suggestion-group.is-dragging-list,
+.btr-native-props-menu .suggestion-group.is-dragging-list .btr-native-prop-row,
+.btr-native-props-menu .suggestion-group.is-dragging-list .grip-handle {
+  cursor: grabbing;
 }
 
 .btr-native-props-menu .suggestion-item.is-disabled {
@@ -2445,6 +2476,7 @@ function getPluginClass(app) {
     setColumnOrder(nextOrder) {
       const normalized = parseColumnOrder(nextOrder);
       this.colOrderOverride = normalized;
+      this._localRenderOnlyUntil = Date.now() + 300;
       this.config?.set("taskColumnOrder", normalized.join(", "));
       this.setupNativePropertiesBridge();
       this.render();
@@ -2474,6 +2506,8 @@ function getPluginClass(app) {
       for (const k of DEFAULT_COLUMN_ORDER) {
         menu.addItem((item) => item.setTitle(TASK_COLUMN_DEFS[k]?.label || k));
       }
+      menu.addItem((item) => item.setTitle("Reset column order"));
+      menu.addItem((item) => item.setTitle("Base properties"));
 
       const rect = anchorBtn?.getBoundingClientRect?.();
       if (rect && (rect.width > 0 || rect.height > 0)) {
@@ -2496,15 +2530,106 @@ function getPluginClass(app) {
       });
 
       const itemsHost = container.createDiv({ cls: "bases-toolbar-items" });
-      const suggContainer = itemsHost.createDiv({ cls: "suggestion-container" });
-      const propGroup = suggContainer.createDiv({ cls: "suggestion-group", attr: { "data-group": "properties" } });
-      const actionGroup = suggContainer.createDiv({
-        cls: "suggestion-group btr-native-props-actions",
-        attr: { "data-group": "actions" }
+      const propGroup = itemsHost.createDiv({ cls: "suggestion-group", attr: { "data-group": "properties" } });
+      const actionGroup = itemsHost.createDiv({ cls: "suggestion-group", attr: { "data-group": "actions" } });
+
+      let suppressNextClick = false;
+      let activeDragCleanup = null;
+
+      propGroup.addEventListener("click", (clickEv) => {
+        if (suppressNextClick) {
+          suppressNextClick = false;
+          clickEv.preventDefault();
+          clickEv.stopPropagation();
+        }
+      }, true);
+
+      propGroup.addEventListener("mousedown", (downEv) => {
+        if (downEv.button !== 0 || downEv.target?.closest?.("input")) return;
+        const rowEl = downEv.target?.closest?.(".btr-native-prop-row[data-prop-col]");
+        if (!rowEl || propGroup.children.length < 2) return;
+
+        const win = downEv.view || window;
+        const immediateHandle = !!downEv.target?.closest?.(".btr-native-prop-grip, .bases-toolbar-menu-item-info-icon");
+        const threshold = immediateHandle ? 2 : 5;
+        const startY = downEv.clientY;
+        let dragging = false;
+
+        if (immediateHandle) downEv.preventDefault();
+
+        const cleanup = () => {
+          win.removeEventListener("mousemove", onMove);
+          win.removeEventListener("mouseup", onUp);
+          win.removeEventListener("blur", cleanup);
+          rowEl.classList.remove("btr-native-prop-dragging");
+          propGroup.classList.remove("is-dragging-list");
+          activeDragCleanup = null;
+        };
+        if (activeDragCleanup) activeDragCleanup();
+        activeDragCleanup = cleanup;
+
+        const onMove = (moveEv) => {
+          if (!propGroup.isConnected) {
+            cleanup();
+            return;
+          }
+          if (!dragging) {
+            if (Math.abs(moveEv.clientY - startY) < threshold) return;
+            dragging = true;
+            suppressNextClick = true;
+            rowEl.classList.add("btr-native-prop-dragging");
+            propGroup.classList.add("is-dragging-list");
+          }
+          moveEv.preventDefault();
+          let prev = rowEl.previousElementSibling;
+          while (prev) {
+            const rect = prev.getBoundingClientRect();
+            if (moveEv.clientY < rect.top + rect.height * 0.5) {
+              propGroup.insertBefore(rowEl, prev);
+              prev = rowEl.previousElementSibling;
+            } else {
+              break;
+            }
+          }
+          let next = rowEl.nextElementSibling;
+          while (next) {
+            const rect = next.getBoundingClientRect();
+            if (moveEv.clientY > rect.top + rect.height * 0.5) {
+              propGroup.insertBefore(next, rowEl);
+              next = rowEl.nextElementSibling;
+            } else {
+              break;
+            }
+          }
+        };
+
+        const onUp = () => {
+          const didDrag = dragging;
+          cleanup();
+          if (!didDrag) return;
+          win.setTimeout(() => {
+            suppressNextClick = false;
+          }, 0);
+          const visibleDomOrder = Array.from(propGroup.children)
+            .map((el) => el.dataset?.propCol)
+            .filter(Boolean);
+          const fullOrder = [...this.currentColumnOrder()];
+          const visSet = new Set(visibleDomOrder);
+          let vi = 0;
+          const nextOrder = fullOrder.map((k) => (visSet.has(k) ? visibleDomOrder[vi++] : k));
+          if (nextOrder.join(",") !== fullOrder.join(",")) {
+            this.setColumnOrder(nextOrder);
+            renderList();
+          }
+        };
+
+        win.addEventListener("mousemove", onMove);
+        win.addEventListener("mouseup", onUp);
+        win.addEventListener("blur", cleanup);
       });
 
-      let dragKey = null;
       const renderList = () => {
+        if (activeDragCleanup) activeDragCleanup();
         propGroup.empty();
         actionGroup.empty();
         const cols = this.currentCols();
@@ -2519,89 +2644,60 @@ function getPluginClass(app) {
 
           const isVisible = key === "task" || !!cols[key];
           const rowEl = propGroup.createDiv({
-            cls: `suggestion-item mod-complex bases-toolbar-menu-item btr-native-prop-row${isVisible ? "" : " mod-hidden"}`,
-            attr: { draggable: "true", "data-prop-col": key }
+            cls: `suggestion-item bases-toolbar-menu-item btr-native-prop-row${isVisible ? "" : " mod-hidden"}`,
+            attr: { "data-prop-col": key }
           });
 
-          const gripEl = rowEl.createSpan({ cls: "suggestion-icon bases-toolbar-menu-item-info-icon btr-native-prop-grip" });
-          setIcon(gripEl, "grip-vertical");
+          const checkboxEl = rowEl.createEl("input", {
+            type: "checkbox",
+            cls: "btr-native-prop-checkbox",
+            attr: { "aria-label": def.toggleKey ? (isVisible ? `Hide ${def.label}` : `Show ${def.label}`) : `${def.label} always visible` }
+          });
+          checkboxEl.checked = isVisible;
+          if (!def.toggleKey) {
+            checkboxEl.disabled = true;
+            applyObsidianTooltip(checkboxEl, "Task column is always visible");
+          }
 
-          const typeIconEl = rowEl.createSpan({ cls: "suggestion-icon" });
+          const infoEl = rowEl.createDiv({ cls: "bases-toolbar-menu-item-info" });
+          const typeIconEl = infoEl.createDiv({ cls: "bases-toolbar-menu-item-info-icon" });
           setIcon(typeIconEl, def.icon || "list");
+          infoEl.createDiv({ cls: "bases-toolbar-menu-item-name", text: def.label });
 
-          const content = rowEl.createDiv({ cls: "suggestion-content" });
-          content.createDiv({ cls: "suggestion-title", text: def.label });
+          const gripEl = rowEl.createDiv({
+            cls: "clickable-icon grip-handle btr-native-prop-grip",
+            attr: { "aria-label": "Drag to reorder" }
+          });
+          setIcon(gripEl, "grip-vertical");
+          applyObsidianTooltip(gripEl, "Drag to reorder");
 
-          const aux = rowEl.createDiv({ cls: "suggestion-aux" });
           if (def.toggleKey) {
-            const visBtn = aux.createDiv({
-              cls: "clickable-icon bases-property-visibility-button",
-              attr: { role: "button", tabindex: "0", "aria-label": isVisible ? "Hide column" : "Show column" }
-            });
-            setIcon(visBtn, isVisible ? "eye" : "eye-off");
-            applyObsidianTooltip(visBtn, isVisible ? "Hide column" : "Show column");
-
             const toggleCol = (clickEv) => {
               clickEv.stopPropagation();
               const nextVal = !isVisible;
               this.colToggleOverrides[key] = nextVal;
+              this._localRenderOnlyUntil = Date.now() + 300;
               this.config?.set(def.toggleKey, nextVal);
               this.render();
               renderList();
             };
-            visBtn.addEventListener("click", toggleCol);
-            rowEl.addEventListener("click", toggleCol);
+            checkboxEl.addEventListener("click", (clickEv) => {
+              toggleCol(clickEv);
+            });
+            rowEl.addEventListener("click", (clickEv) => {
+              if (clickEv.target === checkboxEl || gripEl.contains(clickEv.target)) return;
+              toggleCol(clickEv);
+            });
           }
-
-          rowEl.addEventListener("dragstart", (dragEv) => {
-            dragKey = key;
-            if (dragEv.dataTransfer) {
-              dragEv.dataTransfer.effectAllowed = "move";
-              dragEv.dataTransfer.setData("text/plain", key);
-            }
-          });
-          rowEl.addEventListener("dragover", (dragEv) => {
-            if (!dragKey || dragKey === key) return;
-            dragEv.preventDefault();
-            for (const el of propGroup.querySelectorAll(".btr-native-prop-drop")) {
-              if (el !== rowEl) el.classList.remove("btr-native-prop-drop");
-            }
-            rowEl.classList.add("btr-native-prop-drop");
-          });
-          rowEl.addEventListener("dragleave", () => {
-            rowEl.classList.remove("btr-native-prop-drop");
-          });
-          rowEl.addEventListener("drop", (dragEv) => {
-            rowEl.classList.remove("btr-native-prop-drop");
-            if (!dragKey || dragKey === key) {
-              dragKey = null;
-              return;
-            }
-            dragEv.preventDefault();
-            const nextOrder = [...this.currentColumnOrder()];
-            const fromIdx = nextOrder.indexOf(dragKey);
-            const toIdx = nextOrder.indexOf(key);
-            dragKey = null;
-            if (fromIdx < 0 || toIdx < 0) return;
-            const [moved] = nextOrder.splice(fromIdx, 1);
-            nextOrder.splice(toIdx, 0, moved);
-            this.setColumnOrder(nextOrder);
-            renderList();
-          });
-          rowEl.addEventListener("dragend", () => {
-            dragKey = null;
-            for (const el of propGroup.querySelectorAll(".btr-native-prop-drop")) {
-              el.classList.remove("btr-native-prop-drop");
-            }
-          });
         }
 
         const resetRow = actionGroup.createDiv({
-          cls: `suggestion-item mod-complex btr-native-prop-row${orderChanged ? "" : " is-disabled"}`
+          cls: `suggestion-item bases-toolbar-menu-item btr-native-prop-row${orderChanged ? "" : " is-disabled"}`
         });
-        const resetIcon = resetRow.createSpan({ cls: "suggestion-icon" });
+        const resetInfo = resetRow.createDiv({ cls: "bases-toolbar-menu-item-info" });
+        const resetIcon = resetInfo.createDiv({ cls: "bases-toolbar-menu-item-info-icon" });
         setIcon(resetIcon, "rotate-ccw");
-        resetRow.createDiv({ cls: "suggestion-content" }).createDiv({ cls: "suggestion-title", text: "Reset column order" });
+        resetInfo.createDiv({ cls: "bases-toolbar-menu-item-name", text: "Reset column order" });
         if (orderChanged) {
           resetRow.addEventListener("click", () => {
             this.setColumnOrder(DEFAULT_COLUMN_ORDER);
@@ -2610,10 +2706,11 @@ function getPluginClass(app) {
         }
 
         if (anchorBtn) {
-          const nativeRow = actionGroup.createDiv({ cls: "suggestion-item mod-complex btr-native-prop-row" });
-          const nativeIcon = nativeRow.createSpan({ cls: "suggestion-icon" });
+          const nativeRow = actionGroup.createDiv({ cls: "suggestion-item bases-toolbar-menu-item btr-native-prop-row" });
+          const nativeInfo = nativeRow.createDiv({ cls: "bases-toolbar-menu-item-info" });
+          const nativeIcon = nativeInfo.createDiv({ cls: "bases-toolbar-menu-item-info-icon" });
           setIcon(nativeIcon, "sliders-horizontal");
-          nativeRow.createDiv({ cls: "suggestion-content" }).createDiv({ cls: "suggestion-title", text: "Base properties (Bases)..." });
+          nativeInfo.createDiv({ cls: "bases-toolbar-menu-item-name", text: "Base properties (Bases)..." });
           nativeRow.addEventListener("click", () => {
             menu.hide();
             this.triggerNativeToolbarButton(anchorBtn, "_allowNativePropsClick");
@@ -2693,6 +2790,11 @@ function getPluginClass(app) {
     }
 
     onDataUpdated() {
+      if (this.hasLoadedOnce && this._localRenderOnlyUntil && Date.now() < this._localRenderOnlyUntil) {
+        this._localRenderOnlyUntil = 0;
+        return;
+      }
+      this._localRenderOnlyUntil = 0;
       this.statusOverride = null;
       this.scopeOverride = null;
       this.subtaskOverride = null;
@@ -2869,7 +2971,6 @@ function getPluginClass(app) {
           th = theadRow.createEl("th", { text: def.headerLabel, cls: def.headerCls || "" });
         }
         th.dataset.colKey = colKey;
-        th.draggable = true;
       }
       this.setupHeaderDragReorder(theadRow);
 
@@ -3069,6 +3170,7 @@ function getPluginClass(app) {
     renderQuickBar(parent, activeStatus, counts, showFullBar = true) {
       const bar = parent.createDiv({ cls: "btr-native-quickbar" });
       if (showFullBar) {
+        bar.createSpan({ cls: "btr-native-collapse-slot" });
         const pills = bar.createDiv({ cls: "btr-native-pills" });
 
         const statusDefs = [
@@ -3152,7 +3254,6 @@ function getPluginClass(app) {
 
       if (showFullBar) {
         const right = bar.createDiv({ cls: "btr-native-quickbar-right" });
-        right.createSpan({ cls: "btr-native-collapse-slot" });
         right.createSpan({ cls: "btr-native-meta-count" });
       }
     }
@@ -3250,55 +3351,103 @@ function getPluginClass(app) {
     }
 
     setupHeaderDragReorder(theadRow) {
-      let dragKey = null;
-      theadRow.addEventListener("dragstart", (ev) => {
-        const th = ev.target?.closest?.("th[data-col-key]");
-        if (!th) return;
-        dragKey = th.dataset.colKey;
-        if (ev.dataTransfer) {
-          ev.dataTransfer.effectAllowed = "move";
-          ev.dataTransfer.setData("text/plain", dragKey);
+      let suppressNextClick = false;
+      theadRow.addEventListener("click", (ev) => {
+        if (suppressNextClick) {
+          suppressNextClick = false;
+          ev.preventDefault();
+          ev.stopPropagation();
         }
-      });
-      theadRow.addEventListener("dragover", (ev) => {
+      }, true);
+
+      theadRow.addEventListener("mousedown", (downEv) => {
+        if (downEv.button !== 0) return;
+        const srcTh = downEv.target?.closest?.("th[data-col-key]");
+        if (!srcTh) return;
+        const dragKey = srcTh.dataset.colKey;
         if (!dragKey) return;
-        const th = ev.target?.closest?.("th[data-col-key]");
-        if (!th || th.dataset.colKey === dragKey) return;
-        ev.preventDefault();
-        for (const el of theadRow.querySelectorAll("th.btr-native-th-drop")) {
-          if (el !== th) el.classList.remove("btr-native-th-drop");
-        }
-        th.classList.add("btr-native-th-drop");
-      });
-      theadRow.addEventListener("dragleave", (ev) => {
-        const th = ev.target?.closest?.("th[data-col-key]");
-        if (th) th.classList.remove("btr-native-th-drop");
-      });
-      theadRow.addEventListener("drop", (ev) => {
-        const th = ev.target?.closest?.("th[data-col-key]");
-        const toKey = th?.dataset?.colKey;
-        for (const el of theadRow.querySelectorAll("th.btr-native-th-drop")) {
-          el.classList.remove("btr-native-th-drop");
-        }
-        if (!dragKey || !toKey || dragKey === toKey) {
-          dragKey = null;
-          return;
-        }
-        ev.preventDefault();
-        const order = [...this.currentColumnOrder()];
-        const fromIdx = order.indexOf(dragKey);
-        const toIdx = order.indexOf(toKey);
-        dragKey = null;
-        if (fromIdx < 0 || toIdx < 0) return;
-        const [moved] = order.splice(fromIdx, 1);
-        order.splice(toIdx, 0, moved);
-        this.setColumnOrder(order);
-      });
-      theadRow.addEventListener("dragend", () => {
-        dragKey = null;
-        for (const el of theadRow.querySelectorAll("th.btr-native-th-drop")) {
-          el.classList.remove("btr-native-th-drop");
-        }
+
+        const win = downEv.view || window;
+        const startX = downEv.clientX;
+        let dragging = false;
+        let slots = [];
+        let srcIdx = -1;
+        let lastTargetIdx = -1;
+
+        const clearHighlight = () => {
+          if (lastTargetIdx >= 0 && slots[lastTargetIdx]) {
+            slots[lastTargetIdx].el.classList.remove("btr-native-th-drop-left", "btr-native-th-drop-right");
+          }
+        };
+
+        const cleanup = () => {
+          win.removeEventListener("mousemove", onMove);
+          win.removeEventListener("mouseup", onUp);
+          win.removeEventListener("blur", cleanup);
+          clearHighlight();
+          srcTh.classList.remove("btr-native-th-dragging");
+          theadRow.classList.remove("btr-native-is-reordering");
+        };
+
+        const onMove = (moveEv) => {
+          if (!theadRow.isConnected) {
+            cleanup();
+            return;
+          }
+          if (!dragging) {
+            if (Math.abs(moveEv.clientX - startX) < 6) return;
+            dragging = true;
+            suppressNextClick = true;
+            moveEv.preventDefault();
+            slots = Array.from(theadRow.querySelectorAll("th[data-col-key]")).map((el) => {
+              const r = el.getBoundingClientRect();
+              return { key: el.dataset.colKey, el, right: r.right };
+            });
+            srcIdx = slots.findIndex((s) => s.key === dragKey);
+            srcTh.classList.add("btr-native-th-dragging");
+            theadRow.classList.add("btr-native-is-reordering");
+          }
+          moveEv.preventDefault();
+          let targetIdx = slots.length - 1;
+          for (let i = 0; i < slots.length; i++) {
+            if (moveEv.clientX <= slots[i].right) {
+              targetIdx = i;
+              break;
+            }
+          }
+          if (targetIdx !== lastTargetIdx) {
+            clearHighlight();
+            lastTargetIdx = targetIdx;
+            if (targetIdx >= 0 && targetIdx !== srcIdx && slots[targetIdx]) {
+              slots[targetIdx].el.classList.add(
+                targetIdx < srcIdx ? "btr-native-th-drop-left" : "btr-native-th-drop-right"
+              );
+            }
+          }
+        };
+
+        const onUp = () => {
+          const didDrag = dragging;
+          const targetIdx = lastTargetIdx;
+          cleanup();
+          if (!didDrag) return;
+          win.setTimeout(() => {
+            suppressNextClick = false;
+          }, 0);
+          if (targetIdx < 0 || targetIdx === srcIdx || !slots[targetIdx]) return;
+          const toKey = slots[targetIdx].key;
+          const order = [...this.currentColumnOrder()];
+          const fromIdx = order.indexOf(dragKey);
+          const toIdx = order.indexOf(toKey);
+          if (fromIdx < 0 || toIdx < 0) return;
+          const [moved] = order.splice(fromIdx, 1);
+          order.splice(toIdx, 0, moved);
+          this.setColumnOrder(order);
+        };
+
+        win.addEventListener("mousemove", onMove);
+        win.addEventListener("mouseup", onUp);
+        win.addEventListener("blur", cleanup);
       });
     }
 
@@ -4385,7 +4534,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.26",
+        version: "1.0.29",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
