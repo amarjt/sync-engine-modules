@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.35
+version: 1.0.36
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -236,22 +236,21 @@ const MODULE_CSS = `
   margin: 0;
 }
 
-.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search {
+.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search,
+.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search:hover,
+.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search:active,
+.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search:focus,
+.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search:focus-visible {
   width: 100%;
   height: 26px;
   min-height: 26px;
   padding-block: 0;
   font-size: var(--font-ui-smaller);
-}
-
-.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search:hover {
   background-color: var(--background-modifier-form-field);
-  transition: none;
-}
-
-.btr-native-view .search-input-container.btr-native-search-wrap input.btr-native-search:not(:focus):hover {
   border-color: var(--background-modifier-border);
   box-shadow: none;
+  outline: none;
+  transition: none;
 }
 
 .btr-native-meta-count {
@@ -4651,7 +4650,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.35",
+        version: "1.0.36",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
