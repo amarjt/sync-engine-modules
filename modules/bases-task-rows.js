@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.43
+version: 1.0.44
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -288,16 +288,16 @@ const MODULE_CSS = `
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0 var(--size-2-1);
+  gap: 0 2px;
   max-width: calc(100% - 16px);
-  min-height: 32px;
-  padding: 4px var(--size-2-3);
+  min-height: 28px;
+  padding: 3px 6px;
   border-radius: var(--radius-l, 10px);
   border: var(--border-width) solid var(--background-modifier-border-hover, var(--background-modifier-border));
   background: color-mix(in srgb, var(--background-primary) 92%, transparent);
   backdrop-filter: blur(10px);
   box-shadow: var(--shadow-s, 0 4px 16px rgba(0, 0, 0, 0.16));
-  font-size: var(--font-ui-small);
+  font-size: var(--font-ui-smaller);
   line-height: normal;
   overflow-x: auto;
   scrollbar-width: none;
@@ -340,16 +340,18 @@ const MODULE_CSS = `
 
 .btr-native-bulkbar-sep {
   width: var(--border-width);
-  height: 16px;
-  margin-inline: var(--size-2-1);
+  height: 14px;
+  margin-inline: 2px;
   background: var(--background-modifier-border);
   flex-shrink: 0;
 }
 
 .btr-native-bulkbar .btr-native-bulk-btn {
   margin: 0;
-  padding-block: 2px;
+  padding: 2px 6px;
   min-height: 22px;
+  gap: 4px;
+  font-size: var(--font-ui-smaller);
   line-height: 1.2;
 }
 
@@ -3369,7 +3371,13 @@ function getPluginClass(app) {
 
       this.rootEl.replaceChildren(frag);
       if (bulkBarRefs) {
-        this.positionBulkBar(bulkBarRefs, effectiveAnchorTr);
+        if (!this.positionBulkBar(bulkBarRefs, effectiveAnchorTr) && typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+          window.requestAnimationFrame(() => {
+            if (bulkBarRefs.bar.isConnected) {
+              this.positionBulkBar(bulkBarRefs, effectiveAnchorTr);
+            }
+          });
+        }
       }
       this.syncSelectAllCheckbox();
       this.setupNativeSearchBridge();
@@ -3543,19 +3551,19 @@ function getPluginClass(app) {
       }
       this.floatPosStyleEl.textContent =
         `.btr-native-view[data-btr-view-id="${this.viewInstanceId}"] .btr-native-bulkbar-host .btr-native-bulkbar {` +
-        ` left: ${Math.round(pos.left)}px; top: ${Math.round(pos.top)}px; inset-inline-start: auto; }`;
+        ` inset-inline-start: ${Math.round(pos.left)}px; top: ${Math.round(pos.top)}px; }`;
     }
 
     positionBulkBar(bulkBarRefs, effectiveAnchorTr) {
       const { host, bar } = bulkBarRefs;
       const viewRect = this.rootEl?.getBoundingClientRect?.();
       const barRect = bar?.getBoundingClientRect?.();
-      if (!viewRect || viewRect.width <= 0 || !barRect) return;
+      if (!viewRect || viewRect.width <= 0 || !barRect) return false;
 
       const viewW = this.rootEl.clientWidth || viewRect.width;
       const viewH = this.rootEl.clientHeight || viewRect.height;
       const barW = barRect.width || 360;
-      const barH = barRect.height || 34;
+      const barH = barRect.height || 30;
 
       if (this.customFloatPos) {
         host.classList.add("is-custom-pos");
@@ -3564,7 +3572,7 @@ function getPluginClass(app) {
         const left = Math.min(maxX, Math.max(8, this.customFloatPos.relX));
         const top = Math.min(maxY, Math.max(8, this.customFloatPos.relY));
         this.updateFloatPosStyle({ left, top });
-        return;
+        return true;
       }
 
       host.classList.remove("is-custom-pos");
@@ -3582,11 +3590,13 @@ function getPluginClass(app) {
         const top = overflowsBottom && fitsAbove ? aboveTop : belowTop;
 
         this.updateFloatPosStyle({ left, top: Math.max(4, top) });
-      } else {
-        const left = Math.max(8, this.rootEl.scrollLeft + Math.round((viewW - barW) / 2));
-        const top = Math.max(8, this.rootEl.scrollTop + viewH - barH - 12);
-        this.updateFloatPosStyle({ left, top });
+        return true;
       }
+
+      const left = Math.max(8, this.rootEl.scrollLeft + Math.round((viewW - barW) / 2));
+      const top = Math.max(8, this.rootEl.scrollTop + Math.min(80, Math.max(12, Math.round(viewH * 0.15))));
+      this.updateFloatPosStyle({ left, top });
+      return true;
     }
 
     renderBulkBar(parent) {
@@ -3995,11 +4005,16 @@ function getPluginClass(app) {
 
     setRowSelected(id, checked) {
       if (checked) {
+        this.selected.delete(id);
         this.selected.add(id);
         this.lastSelectedId = id;
       } else {
         this.selected.delete(id);
-        if (this.lastSelectedId === id) this.lastSelectedId = null;
+        if (this.lastSelectedId === id) {
+          let prev = null;
+          for (const k of this.selected) prev = k;
+          this.lastSelectedId = prev;
+        }
       }
     }
 
@@ -4989,7 +5004,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.43",
+        version: "1.0.44",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
