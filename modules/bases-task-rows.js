@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.38
+version: 1.0.41
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -108,6 +108,7 @@ const MODULE_CSS = `
 /* Tasks Bases (Sync Engine Module) — Native Obsidian Bases Styling */
 .btr-native-view {
   --btr-select-col-w: 30px;
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
@@ -260,22 +261,52 @@ const MODULE_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
-.btr-native-bulkbar {
+.btr-native-scroll.btr-native-has-selection {
+  padding-bottom: 52px;
+}
+
+.btr-native-bulkbar-host {
+  position: sticky;
+  bottom: 12px;
+  z-index: 20;
   display: flex;
+  justify-content: center;
+  padding-inline: var(--size-4-3);
+  margin-top: 8px;
+  margin-bottom: 12px;
+  pointer-events: none;
+}
+
+.btr-native-bulkbar {
+  pointer-events: auto;
+  display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0 var(--size-2-2);
-  min-height: 30px;
-  padding: 3px var(--size-4-3) 3px var(--size-4-2);
-  border-bottom: var(--border-width) solid var(--background-modifier-border);
-  background: color-mix(in srgb, var(--interactive-accent) 7%, var(--background-primary));
+  gap: 0 var(--size-2-1);
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px var(--size-2-3);
+  border-radius: var(--radius-l, 10px);
+  border: var(--border-width) solid var(--background-modifier-border-hover, var(--background-modifier-border));
+  background: color-mix(in srgb, var(--background-primary) 92%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: var(--shadow-s, 0 4px 16px rgba(0, 0, 0, 0.16));
   overflow-x: auto;
   scrollbar-width: none;
-  flex-shrink: 0;
 }
 
 .btr-native-bulkbar::-webkit-scrollbar {
   display: none;
+}
+
+.btr-native-bulkbar-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+  --icon-size: 13px;
+  padding-inline: 2px;
+  flex-shrink: 0;
 }
 
 .btr-native-bulkbar-label {
@@ -284,9 +315,15 @@ const MODULE_CSS = `
   font-variant-numeric: tabular-nums;
   color: var(--interactive-accent);
   white-space: nowrap;
-  padding-inline-end: var(--size-4-2);
-  margin-inline-end: var(--size-2-1);
-  border-inline-end: var(--border-width) solid var(--background-modifier-border);
+  padding-inline: var(--size-2-1);
+}
+
+.btr-native-bulkbar-sep {
+  width: var(--border-width);
+  height: 16px;
+  margin-inline: var(--size-2-1);
+  background: var(--background-modifier-border);
+  flex-shrink: 0;
 }
 
 .btr-native-bulkbar .btr-native-bulk-btn {
@@ -301,7 +338,6 @@ const MODULE_CSS = `
 }
 
 .btr-native-bulkbar .btr-native-bulk-clear {
-  margin-inline-start: auto;
   width: 22px;
   height: 22px;
   padding: 0;
@@ -3063,10 +3099,6 @@ function getPluginClass(app) {
 
       const frag = createFragment();
 
-      if (this.selected.size > 0) {
-        this.renderBulkBar(frag);
-      }
-
       const scrollEl = frag.createDiv({ cls: "btr-native-scroll" });
       if (this.selected.size > 0) scrollEl.addClass("btr-native-has-selection");
 
@@ -3281,6 +3313,10 @@ function getPluginClass(app) {
         countEl.setText(`${totalMatched} ${totalMatched === 1 ? "task" : "tasks"} \xB7 ${scopedNotePaths.size} ${scopedNotePaths.size === 1 ? "note" : "notes"}`);
       }
 
+      if (this.selected.size > 0) {
+        this.renderBulkBar(frag);
+      }
+
       this.rootEl.replaceChildren(frag);
       this.syncSelectAllCheckbox();
       this.setupNativeSearchBridge();
@@ -3442,8 +3478,12 @@ function getPluginClass(app) {
     }
 
     renderBulkBar(parent) {
-      const bar = parent.createDiv({ cls: "btr-native-bulkbar" });
+      const host = parent.createDiv({ cls: "btr-native-bulkbar-host" });
+      const bar = host.createDiv({ cls: "btr-native-bulkbar" });
+      const grip = bar.createSpan({ cls: "btr-native-bulkbar-grip", attr: { "aria-hidden": "true" } });
+      setIcon(grip, "grip-vertical");
       bar.createSpan({ cls: "btr-native-bulkbar-label", text: `${this.selected.size} selected` });
+      bar.createSpan({ cls: "btr-native-bulkbar-sep" });
 
       const addBtn = (label, icon, onClick) => {
         const btn = bar.createDiv({
@@ -3464,6 +3504,7 @@ function getPluginClass(app) {
 
       addBtn("Complete", "check", () => this.runBulkAction("done"));
       addBtn("Reopen", "rotate-ccw", () => this.runBulkAction("open"));
+      bar.createSpan({ cls: "btr-native-bulkbar-sep" });
       addBtn("Due today", "calendar-check", () => this.runBulkAction("today"));
       addBtn("Set due...", "calendar", () => {
         new DatePickerModal(this.app, `Set due date (${this.selected.size} tasks)`, todayIso(), async (val) => {
@@ -3471,6 +3512,7 @@ function getPluginClass(app) {
         }).open();
       });
       addBtn("Priority...", "flag", (ev) => this.openPriorityMenu(ev, this.getSelectedRows()));
+      bar.createSpan({ cls: "btr-native-bulkbar-sep" });
       const clearBtn = bar.createDiv({
         cls: "clickable-icon btr-native-bulk-clear",
         attr: { role: "button", tabindex: "0", "aria-label": "Clear selection" }
@@ -3925,54 +3967,10 @@ function getPluginClass(app) {
       }
     }
 
-    handleContextMenu(ev) {
-      const colTh = ev.target?.closest?.("th[data-col-key]");
-      if (colTh?.dataset?.colKey) {
-        ev.preventDefault();
-        const colKey = colTh.dataset.colKey;
-        const def = TASK_COLUMN_DEFS[colKey];
-        const cols = this.currentCols();
-        const visible = this.currentColumnOrder().filter((k) => k === "task" || cols[k]);
-        const vIdx = visible.indexOf(colKey);
-        const menu = new Menu();
-        menu.addItem((item) =>
-          item.setTitle("Move column left").setIcon("arrow-left").setDisabled(vIdx <= 0).onClick(() => {
-            this.moveColumnKey(colKey, -1);
-          })
-        );
-        menu.addItem((item) =>
-          item.setTitle("Move column right").setIcon("arrow-right").setDisabled(vIdx < 0 || vIdx >= visible.length - 1).onClick(() => {
-            this.moveColumnKey(colKey, 1);
-          })
-        );
-        if (def?.toggleKey) {
-          menu.addItem((item) =>
-            item.setTitle(`Hide "${def.headerLabel}" column`).setIcon("eye-off").onClick(() => {
-              this.colToggleOverrides[colKey] = false;
-              this.config?.set(def.toggleKey, false);
-              this.render();
-            })
-          );
-        }
-        menu.addSeparator();
-        menu.addItem((item) =>
-          item.setTitle("Properties popout...").setIcon("sliders-horizontal").onClick(() => this.openPropertiesPopout(this.nativePropsBtn, ev))
-        );
-        menu.addItem((item) =>
-          item.setTitle("Reset column order").setIcon("rotate-ccw").onClick(() => this.setColumnOrder(DEFAULT_COLUMN_ORDER))
-        );
-        menu.showAtMouseEvent(ev);
-        return;
-      }
-
-      const row = this.rowFromTarget(ev.target);
-      if (!row) return;
-      ev.preventDefault();
-
-      const targetRows = this.selected.has(row.id) && this.selected.size > 1 ? this.getSelectedRows() : [row];
+    appendTaskActionMenuItems(menu, targetRows, row = null) {
+      if (!targetRows.length) return;
       const countLabel = targetRows.length > 1 ? ` (${targetRows.length} tasks)` : "";
       const today = todayIso();
-      const menu = new Menu();
 
       if (targetRows.some((r) => !r.info.done)) {
         menu.addItem((item) =>
@@ -4029,6 +4027,100 @@ function getPluginClass(app) {
           })
         );
       }
+
+      if (row || this.shownIds.length > 0 || this.selected.size > 0) {
+        menu.addSeparator();
+        if (row) {
+          const isSel = this.selected.has(row.id);
+          menu.addItem((item) =>
+            item
+              .setTitle(isSel ? "Deselect task" : "Select task")
+              .setIcon(isSel ? "square" : "check-square")
+              .onClick(() => {
+                if (isSel) this.selected.delete(row.id);
+                else this.selected.add(row.id);
+                this.render();
+              })
+          );
+        }
+        if (this.shownIds.length > 0) {
+          const allSelected = this.shownIds.every((id) => this.selected.has(id));
+          if (!allSelected) {
+            menu.addItem((item) =>
+              item.setTitle(`Select all visible (${this.shownIds.length})`).setIcon("list-checks").onClick(() => {
+                for (const id of this.shownIds) this.selected.add(id);
+                this.render();
+              })
+            );
+          }
+        }
+        if (this.selected.size > 0) {
+          menu.addItem((item) =>
+            item.setTitle(`Clear selection (${this.selected.size})`).setIcon("x").onClick(() => {
+              this.selected.clear();
+              this.render();
+            })
+          );
+        }
+      }
+    }
+
+    handleContextMenu(ev) {
+      const colTh = ev.target?.closest?.("th[data-col-key]");
+      if (colTh?.dataset?.colKey) {
+        ev.preventDefault();
+        const colKey = colTh.dataset.colKey;
+        const def = TASK_COLUMN_DEFS[colKey];
+        const cols = this.currentCols();
+        const visible = this.currentColumnOrder().filter((k) => k === "task" || cols[k]);
+        const vIdx = visible.indexOf(colKey);
+        const menu = new Menu();
+        menu.addItem((item) =>
+          item.setTitle("Move column left").setIcon("arrow-left").setDisabled(vIdx <= 0).onClick(() => {
+            this.moveColumnKey(colKey, -1);
+          })
+        );
+        menu.addItem((item) =>
+          item.setTitle("Move column right").setIcon("arrow-right").setDisabled(vIdx < 0 || vIdx >= visible.length - 1).onClick(() => {
+            this.moveColumnKey(colKey, 1);
+          })
+        );
+        if (def?.toggleKey) {
+          menu.addItem((item) =>
+            item.setTitle(`Hide "${def.headerLabel}" column`).setIcon("eye-off").onClick(() => {
+              this.colToggleOverrides[colKey] = false;
+              this.config?.set(def.toggleKey, false);
+              this.render();
+            })
+          );
+        }
+        menu.addSeparator();
+        menu.addItem((item) =>
+          item.setTitle("Properties popout...").setIcon("sliders-horizontal").onClick(() => this.openPropertiesPopout(this.nativePropsBtn, ev))
+        );
+        menu.addItem((item) =>
+          item.setTitle("Reset column order").setIcon("rotate-ccw").onClick(() => this.setColumnOrder(DEFAULT_COLUMN_ORDER))
+        );
+        menu.showAtMouseEvent(ev);
+        return;
+      }
+
+      const row = this.rowFromTarget(ev.target);
+      if (!row) {
+        if (this.selected.size === 0) return;
+        const selectedRows = this.getSelectedRows();
+        if (!selectedRows.length) return;
+        ev.preventDefault();
+        const menu = new Menu();
+        this.appendTaskActionMenuItems(menu, selectedRows, null);
+        menu.showAtMouseEvent(ev);
+        return;
+      }
+      ev.preventDefault();
+
+      const targetRows = this.selected.has(row.id) && this.selected.size >= 1 ? this.getSelectedRows() : [row];
+      const menu = new Menu();
+      this.appendTaskActionMenuItems(menu, targetRows, row);
 
       if (targetRows.length === 1) {
         menu.addSeparator();
@@ -4695,7 +4787,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.38",
+        version: "1.0.41",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
