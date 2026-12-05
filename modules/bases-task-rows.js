@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.45
+version: 1.0.46
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -3582,17 +3582,20 @@ function getPluginClass(app) {
 
       host.classList.remove("is-custom-pos");
       if (effectiveAnchorTr?.isConnected) {
+        const hostRect = host.getBoundingClientRect();
         const rowRect = effectiveAnchorTr.getBoundingClientRect();
         const selectRect = effectiveAnchorTr.querySelector(".btr-native-col-select")?.getBoundingClientRect?.();
-        const selRight = selectRect ? (selectRect.right - viewRect.left) : 30;
-        const maxLeft = Math.max(8, this.rootEl.scrollLeft + viewW - barW - 8);
-        const left = Math.min(maxLeft, Math.max(8, this.rootEl.scrollLeft + selRight + 8));
+        const anchorLeftView = selectRect ? (selectRect.right - viewRect.left) : 30;
+        const maxLeftHost = Math.max(8, (viewRect.left - hostRect.left) + viewW - barW - 8);
+        const minLeftHost = (viewRect.left - hostRect.left) + 8;
+        const targetLeftHost = (viewRect.left - hostRect.left) + anchorLeftView + 8;
+        const left = Math.min(maxLeftHost, Math.max(minLeftHost, targetLeftHost));
 
         const winH = this.rootEl.ownerDocument?.defaultView?.innerHeight || viewRect.bottom;
         const visibleBottom = Math.min(viewRect.bottom, winH);
         const visibleTop = Math.max(viewRect.top, 0);
-        const belowTop = this.rootEl.scrollTop + (rowRect.bottom - viewRect.top) + 4;
-        const aboveTop = this.rootEl.scrollTop + (rowRect.top - viewRect.top) - barH - 4;
+        const belowTop = (rowRect.bottom - hostRect.top) + 4;
+        const aboveTop = (rowRect.top - hostRect.top) - barH - 4;
         const overflowsBottom = rowRect.bottom + 4 + barH > visibleBottom - 6;
         const fitsAbove = rowRect.top - visibleTop > barH + 38;
         const top = overflowsBottom && fitsAbove ? aboveTop : belowTop;
@@ -3902,6 +3905,7 @@ function getPluginClass(app) {
           }
         } catch (_) {}
       }
+      return tr;
     }
 
     renderDefaultCell(tr, row, colKey, { today, useMarkdown }) {
@@ -3987,7 +3991,6 @@ function getPluginClass(app) {
           tr.createEl("td", { cls: "btr-native-cell btr-native-col-heading", text: row.heading });
           break;
       }
-      return tr;
     }
 
     renderDateCell(tr, row, field, value, today) {
@@ -4064,7 +4067,12 @@ function getPluginClass(app) {
         } else {
           for (const id of this.shownIds) {
             this.selected.delete(id);
-            if (this.lastSelectedId === id) this.lastSelectedId = null;
+          }
+          if (this.lastSelectedId && !this.selected.has(this.lastSelectedId)) {
+            let prev = null;
+            for (const k of this.selected) prev = k;
+            this.lastSelectedId = prev;
+            this.customFloatPos = null;
           }
         }
         this.render();
