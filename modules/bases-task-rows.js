@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.47
+version: 1.0.48
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -313,18 +313,16 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-muted);
-  --icon-size: 14px;
-  padding: 5px 4px;
-  border-radius: var(--radius-s, 4px);
+  color: var(--text-faint);
+  --icon-size: 13px;
+  padding: 4px 2px;
   flex-shrink: 0;
   cursor: grab;
   user-select: none;
 }
 
 .btr-native-bulkbar-grip:hover {
-  color: var(--text-normal);
-  background: var(--background-modifier-hover);
+  color: var(--text-muted);
 }
 
 .btr-native-bulkbar.is-dragging,
@@ -343,40 +341,25 @@ const MODULE_CSS = `
   font-weight: var(--font-semibold);
   font-variant-numeric: tabular-nums;
   color: var(--interactive-accent);
-  background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
-  border: 1px solid color-mix(in srgb, var(--interactive-accent) 30%, transparent);
-  border-radius: var(--radius-s, 6px);
   white-space: nowrap;
-  padding: 3px 9px;
-  flex-shrink: 0;
+  padding-inline: var(--size-2-1);
 }
 
 .btr-native-bulkbar-sep {
   width: var(--border-width);
-  height: 18px;
-  margin-inline: 5px;
-  background: var(--background-modifier-border-hover, var(--background-modifier-border));
-  opacity: 0.9;
+  height: 14px;
+  margin-inline: 2px;
+  background: var(--background-modifier-border);
   flex-shrink: 0;
 }
 
 .btr-native-bulkbar .btr-native-bulk-btn {
   margin: 0;
-  padding: 5px 9px;
-  min-height: 26px;
-  gap: 6px;
-  border-radius: var(--radius-s, 6px);
-  background: color-mix(in srgb, var(--background-primary) 55%, var(--background-secondary));
-  color: var(--text-normal);
+  padding: 2px 6px;
+  min-height: 22px;
+  gap: 4px;
   font-size: var(--font-ui-smaller);
-  font-weight: var(--font-medium);
   line-height: 1.2;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.btr-native-bulkbar .btr-native-bulk-btn:hover {
-  background: var(--background-modifier-hover);
 }
 
 .btr-native-bulkbar .btr-native-bulk-btn .text-button-label {
@@ -384,10 +367,9 @@ const MODULE_CSS = `
 }
 
 .btr-native-bulkbar .btr-native-bulk-clear {
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  border-radius: var(--radius-s, 6px);
   flex-shrink: 0;
   --icon-size: 14px;
 }
