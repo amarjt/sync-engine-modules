@@ -1,16 +1,5 @@
 [
   {
-    "id": "bases-task-rows",
-    "name": "Tasks Bases",
-    "version": "1.0.48",
-    "description": "Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.",
-    "icon": "list-checks",
-    "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/bases-task-rows.js",
-    "minPluginVersion": "3.3.0",
-    "integrity": "7b3719a6f5232f17e8f2341bd7facee3dfe0361a2ab85f69ecbdcfb564206b2a",
-    "readme": "https://github.com/amarjt/sync-engine-modules"
-  },
-  {
     "id": "bases-visuals",
     "name": "Bases Visuals & Pagination",
     "version": "1.2.2",
@@ -52,6 +41,17 @@
     "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/tabsdown.js",
     "minPluginVersion": "3.3.0",
     "integrity": "c76267edd8efea4225454f9b49c7e301589f7db2f8b802effcd8e6c1cd28ff5e"
+  },
+  {
+    "id": "tasks-bases",
+    "name": "Tasks Bases",
+    "version": "1.0.49",
+    "description": "Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.",
+    "icon": "list-checks",
+    "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/tasks-bases.js",
+    "minPluginVersion": "3.3.0",
+    "integrity": "4f2e222a39b9a577c389ff8c862fa2d00ad47fc008796a0603c9c0b6454ac0e1",
+    "readme": "https://github.com/amarjt/sync-engine-modules"
   },
   {
     "id": "workflow-manager",

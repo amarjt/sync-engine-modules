@@ -11,7 +11,7 @@ A curated, modular collection of high-performance modules for the Obsidian [Sync
 | **[Drive Attachments](modules/drive-attachments.js)** | Offload pasted and dropped image, video, and audio attachments directly to Google Drive via official Google OAuth device code authorization, with markdown link insertion and inline previews. | `paperclip` |
 | **[Workflow & Plugin Manager](modules/workflow-manager.js)** | Dynamic workflow-based plugin & module control inspired by [Better Add-on Manager (BPM)](https://github.com/eondrcode/obsidian-manager). Synchronizes plugin states with Obsidian workspaces, enables delayed startup acceleration, and converts installed plugins to Sync Engine modules. | `layout-grid` |
 | **[Bases Visuals & Pagination](modules/bases-visuals.js)** | All-in-one enhancement for Obsidian Bases: community Bases Visuals (Notion pill colors & conditional formatting), universal View Tabs for standalone & transcluded bases, right-tools collapse toggle, and immediate record pagination. | `layout-grid` |
-| **[Tasks Bases](modules/bases-task-rows.js)** | Native Obsidian Bases view for inline checklist tasks (`tasks-bases`) with integrated per-note progress in Note groups, collapsible group toggles, Bases Properties, toolbar Group/Sort/Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits. | `list-checks` |
+| **[Tasks Bases](modules/tasks-bases.js)** | Native Obsidian Bases view for inline checklist tasks (`tasks-bases`) with integrated per-note progress in Note groups, collapsible group toggles, Bases Properties, toolbar Group/Sort/Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits. | `list-checks` |
 
 ---
 
@@ -48,6 +48,21 @@ git clone https://github.com/amarjt/sync-engine-modules.git .
 
 ---
 
+### Option D: Obsidian CLI (`cli-commands` Module)
+If you have the Sync Engine [`cli-commands`](https://sync.consensia.cc/deep-dive/modules/cli-commands) module enabled and Obsidian is running:
+```bash
+# 1. Register the signed v3.5+ catalog source (public key from catalog-public-key.txt)
+obsidian sync-engine:add-source \
+  url="https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules-v35.json" \
+  public-key="BKBi6SL1dJpBIEiLTs0kFckxnLiIC4Fc7yMIPriRX10KJhOkEJ7bZ9frOTbpKFaRkGHQecqvb4RbstxynyZjkH4="
+
+# 2. Discover online modules and install + enable any module
+obsidian sync-engine:list-modules online
+obsidian sync-engine:install-module id=workflow-manager enable
+```
+
+---
+
 ## 🛠️ Developer & Publishing Guide
 
 ### Adding or Updating a Module
@@ -61,13 +76,17 @@ git clone https://github.com/amarjt/sync-engine-modules.git .
    readme: https://github.com/...
    */
    ```
-2. Run the catalog builder to recalculate SHA-256 integrity hashes:
+2. Run the catalog builder to recalculate SHA-256 integrity hashes and regenerate `modules.json` and the ECDSA-signed `modules-v35.json`:
    ```bash
    node scripts/build-catalog.js
    ```
-3. Commit and push your changes to GitHub:
+3. Hot-reload locally in a running Obsidian instance (requires `cli-commands`):
    ```bash
-   git add .
+   obsidian sync-engine:reload-module id=<module-id>
+   ```
+4. Commit and push your changes to GitHub:
+   ```bash
+   git add modules/<module-id>.js modules.json modules-v35.json
    git commit -m "feat: add new module"
    git push origin main
    ```

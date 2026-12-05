@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.48
+version: 1.0.49
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -45,9 +45,9 @@ function resolveObsidianApi(app) {
   return {};
 }
 
-const MODULE_ID = "bases-task-rows";
+const MODULE_ID = "tasks-bases";
 const VIEW_TYPE_ROWS = "tasks-bases";
-const CSS_STYLE_ID = "sync-engine-bases-task-rows-css";
+const CSS_STYLE_ID = "sync-engine-tasks-bases-css";
 
 const DEFAULT_COLUMN_ORDER = ["task", "due", "scheduled", "priority", "tags", "recurrence", "note", "heading"];
 const TASK_COLUMN_DEFS = {
@@ -4509,7 +4509,7 @@ function getPluginClass(app) {
           await this.writeReplacedTaskLines(row, replacementLines);
           return;
         } catch (err) {
-          console.error("[bases-task-rows] Tasks modal edit failed:", err);
+          console.error(`[${MODULE_ID}] Tasks modal edit failed:`, err);
         }
       }
 
@@ -4593,7 +4593,7 @@ function getPluginClass(app) {
         }
         this.scheduleReload(0);
       } catch (err) {
-        console.error("[bases-task-rows] Convert to TaskNote failed:", err);
+        console.error(`[${MODULE_ID}] Convert to TaskNote failed:`, err);
         new Notice(`Failed to convert task: ${err?.message || err}`);
       } finally {
         if (needsActiveFilePatch) {
@@ -4675,7 +4675,7 @@ function getPluginClass(app) {
     }
   }
 
-  class BasesTaskRowsSettingTab extends PluginSettingTab {
+  class TasksBasesSettingTab extends PluginSettingTab {
     constructor(app, plugin) {
       super(app, plugin);
       this.plugin = plugin;
@@ -4728,7 +4728,7 @@ function getPluginClass(app) {
 
       new Setting(containerEl)
         .setName("Show quick status pills by default")
-        .setDesc("Default visibility of the compact Open / Today / Overdue / Done bar in new Task Rows views.")
+        .setDesc("Default visibility of the compact Open / Today / Overdue / Done bar in new Tasks Bases views.")
         .addToggle((tog) =>
           tog.setValue(this.plugin.settings.defaultShowQuickBar).onChange(async (val) => {
             this.plugin.settings.defaultShowQuickBar = val;
@@ -4750,7 +4750,7 @@ function getPluginClass(app) {
     }
   }
 
-  return class BasesTaskRowsPlugin extends Plugin {
+  return class TasksBasesPlugin extends Plugin {
     constructor(app, manifest) {
       super(app, manifest);
       this.settings = { ...DEFAULT_SETTINGS };
@@ -4760,7 +4760,7 @@ function getPluginClass(app) {
     async onload() {
       await this.loadSettings();
 
-      this.settingTab = new BasesTaskRowsSettingTab(this.app, this);
+      this.settingTab = new TasksBasesSettingTab(this.app, this);
       this.addSettingTab(this.settingTab);
 
       const basesPlugin = this.app?.internalPlugins?.getEnabledPluginById?.("bases");
@@ -4973,7 +4973,7 @@ function getPluginClass(app) {
   };
 }
 
-export default class BasesTaskRowsSyncModule {
+export default class TasksBasesSyncModule {
   constructor(ctx) {
     this.ctx = ctx;
     this.app = ctx?.app;
@@ -5014,7 +5014,8 @@ export default class BasesTaskRowsSyncModule {
       const adapter = this.app?.vault?.adapter;
       const configDir = this.app?.vault?.configDir || ".obsidian";
       const moduleDataDir = `${configDir}/plugins/sync-engine/module-data/${MODULE_ID}`;
-      const oldDataPath = `${configDir}/plugins/${MODULE_ID}/data.json`;
+      const legacyModuleDataPath = `${configDir}/plugins/sync-engine/module-data/bases-task-rows/data.json`;
+      const oldDataPath = `${configDir}/plugins/bases-task-rows/data.json`;
       const dataJsonPath = `${moduleDataDir}/data.json`;
 
       if (adapter) {
@@ -5022,8 +5023,12 @@ export default class BasesTaskRowsSyncModule {
           if (!(await adapter.exists(moduleDataDir))) {
             await adapter.mkdir(moduleDataDir);
           }
-          if ((await adapter.exists(oldDataPath)) && !(await adapter.exists(dataJsonPath))) {
-            await adapter.write(dataJsonPath, await adapter.read(oldDataPath));
+          if (!(await adapter.exists(dataJsonPath))) {
+            if (await adapter.exists(legacyModuleDataPath)) {
+              await adapter.write(dataJsonPath, await adapter.read(legacyModuleDataPath));
+            } else if (await adapter.exists(oldDataPath)) {
+              await adapter.write(dataJsonPath, await adapter.read(oldDataPath));
+            }
           }
         } catch (_) {}
       }
@@ -5031,7 +5036,7 @@ export default class BasesTaskRowsSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.45",
+        version: "1.0.49",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };
