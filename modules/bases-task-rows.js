@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.46
+version: 1.0.47
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -262,7 +262,7 @@ const MODULE_CSS = `
 }
 
 .btr-native-scroll.btr-native-has-selection {
-  padding-bottom: 52px;
+  padding-bottom: 64px;
 }
 
 .btr-native-bulkbar-host {
@@ -288,16 +288,18 @@ const MODULE_CSS = `
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0 2px;
+  gap: 0 4px;
   max-width: calc(100% - 16px);
-  min-height: 28px;
-  padding: 3px 6px;
+  min-height: 36px;
+  padding: 5px 10px;
   border-radius: var(--radius-l, 10px);
-  border: var(--border-width) solid var(--background-modifier-border-hover, var(--background-modifier-border));
-  background: color-mix(in srgb, var(--background-primary) 92%, transparent);
-  backdrop-filter: blur(10px);
-  box-shadow: var(--shadow-s, 0 4px 16px rgba(0, 0, 0, 0.16));
-  font-size: var(--font-ui-smaller);
+  border: 1px solid color-mix(in srgb, var(--interactive-accent) 45%, var(--background-modifier-border-hover, var(--background-modifier-border)));
+  background: var(--background-secondary);
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.42),
+    0 3px 8px rgba(0, 0, 0, 0.24),
+    0 0 0 2px var(--background-primary);
+  font-size: var(--font-ui-small);
   line-height: normal;
   overflow-x: auto;
   scrollbar-width: none;
@@ -311,22 +313,29 @@ const MODULE_CSS = `
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-faint);
-  --icon-size: 13px;
-  padding: 4px 2px;
+  color: var(--text-muted);
+  --icon-size: 14px;
+  padding: 5px 4px;
+  border-radius: var(--radius-s, 4px);
   flex-shrink: 0;
   cursor: grab;
   user-select: none;
 }
 
 .btr-native-bulkbar-grip:hover {
-  color: var(--text-muted);
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
 }
 
 .btr-native-bulkbar.is-dragging,
 .btr-native-bulkbar.is-dragging .btr-native-bulkbar-grip {
   cursor: grabbing;
-  box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.24));
+}
+
+.btr-native-bulkbar.is-dragging {
+  box-shadow:
+    0 14px 32px rgba(0, 0, 0, 0.5),
+    0 0 0 2px var(--interactive-accent);
 }
 
 .btr-native-bulkbar-label {
@@ -334,25 +343,40 @@ const MODULE_CSS = `
   font-weight: var(--font-semibold);
   font-variant-numeric: tabular-nums;
   color: var(--interactive-accent);
+  background: color-mix(in srgb, var(--interactive-accent) 16%, var(--background-primary));
+  border: 1px solid color-mix(in srgb, var(--interactive-accent) 30%, transparent);
+  border-radius: var(--radius-s, 6px);
   white-space: nowrap;
-  padding-inline: var(--size-2-1);
+  padding: 3px 9px;
+  flex-shrink: 0;
 }
 
 .btr-native-bulkbar-sep {
   width: var(--border-width);
-  height: 14px;
-  margin-inline: 2px;
-  background: var(--background-modifier-border);
+  height: 18px;
+  margin-inline: 5px;
+  background: var(--background-modifier-border-hover, var(--background-modifier-border));
+  opacity: 0.9;
   flex-shrink: 0;
 }
 
 .btr-native-bulkbar .btr-native-bulk-btn {
   margin: 0;
-  padding: 2px 6px;
-  min-height: 22px;
-  gap: 4px;
+  padding: 5px 9px;
+  min-height: 26px;
+  gap: 6px;
+  border-radius: var(--radius-s, 6px);
+  background: color-mix(in srgb, var(--background-primary) 55%, var(--background-secondary));
+  color: var(--text-normal);
   font-size: var(--font-ui-smaller);
+  font-weight: var(--font-medium);
   line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.btr-native-bulkbar .btr-native-bulk-btn:hover {
+  background: var(--background-modifier-hover);
 }
 
 .btr-native-bulkbar .btr-native-bulk-btn .text-button-label {
@@ -360,9 +384,10 @@ const MODULE_CSS = `
 }
 
 .btr-native-bulkbar .btr-native-bulk-clear {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   padding: 0;
+  border-radius: var(--radius-s, 6px);
   flex-shrink: 0;
   --icon-size: 14px;
 }
@@ -3567,8 +3592,8 @@ function getPluginClass(app) {
 
       const viewW = this.rootEl.clientWidth || viewRect.width;
       const viewH = this.rootEl.clientHeight || viewRect.height;
-      const barW = barRect.width || 360;
-      const barH = barRect.height || 30;
+      const barW = barRect.width || 440;
+      const barH = barRect.height || 38;
 
       if (this.customFloatPos) {
         host.classList.add("is-custom-pos");
@@ -3594,10 +3619,10 @@ function getPluginClass(app) {
         const winH = this.rootEl.ownerDocument?.defaultView?.innerHeight || viewRect.bottom;
         const visibleBottom = Math.min(viewRect.bottom, winH);
         const visibleTop = Math.max(viewRect.top, 0);
-        const belowTop = (rowRect.bottom - hostRect.top) + 4;
-        const aboveTop = (rowRect.top - hostRect.top) - barH - 4;
-        const overflowsBottom = rowRect.bottom + 4 + barH > visibleBottom - 6;
-        const fitsAbove = rowRect.top - visibleTop > barH + 38;
+        const belowTop = (rowRect.bottom - hostRect.top) + 6;
+        const aboveTop = (rowRect.top - hostRect.top) - barH - 6;
+        const overflowsBottom = rowRect.bottom + 6 + barH > visibleBottom - 6;
+        const fitsAbove = rowRect.top - visibleTop > barH + 40;
         const top = overflowsBottom && fitsAbove ? aboveTop : belowTop;
 
         this.updateFloatPosStyle({ left, top: Math.max(4, top) });
