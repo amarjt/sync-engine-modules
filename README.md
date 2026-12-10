@@ -12,6 +12,7 @@ A curated, modular collection of high-performance modules for the Obsidian [Sync
 | **[Workflow & Plugin Manager](modules/workflow-manager.js)** | Dynamic workflow-based plugin & module control inspired by [Better Add-on Manager (BPM)](https://github.com/eondrcode/obsidian-manager). Synchronizes plugin states with Obsidian workspaces, enables delayed startup acceleration, and converts installed plugins to Sync Engine modules. | `layout-grid` |
 | **[Bases Visuals & Pagination](modules/bases-visuals.js)** | All-in-one enhancement for Obsidian Bases: community Bases Visuals (Notion pill colors & conditional formatting), universal View Tabs for standalone & transcluded bases, right-tools collapse toggle, and immediate record pagination. | `layout-grid` |
 | **[Tasks Bases](modules/tasks-bases.js)** | Native Obsidian Bases view for inline checklist tasks (`tasks-bases`) with integrated per-note progress in Note groups, collapsible group toggles, Bases Properties, toolbar Group/Sort/Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits. | `list-checks` |
+| **[Web Viewer AdBlock](modules/webviewer-adblock.js)** | Full-featured AdBlock engine for Obsidian Web Viewer with EasyList/EasyPrivacy/Peter Lowe/uBlock filter lists, cosmetic element hiding, YouTube & video ad shield, popup/anti-adblock defense, per-site allowlisting, and visual ad zapper. | `shield-check` |
 
 ---
 

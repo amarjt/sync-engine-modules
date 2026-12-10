@@ -55,6 +55,17 @@
       "readme": "https://github.com/amarjt/sync-engine-modules"
     },
     {
+      "id": "webviewer-adblock",
+      "name": "Web Viewer AdBlock",
+      "version": "1.0.0",
+      "description": "Full-featured AdBlock engine for Obsidian Web Viewer with EasyList/AdGuard filter lists, cosmetic element hiding, YouTube & video ad blocking, popup/anti-adblock defense, per-site allowlisting, and visual ad zapper.",
+      "icon": "shield-check",
+      "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/webviewer-adblock.js",
+      "minPluginVersion": "3.3.0",
+      "integrity": "5222ab96ebeb1ecaa631c12432591ab50593441bbe2c2fc38957dedc480d8908",
+      "readme": "https://github.com/amarjt/sync-engine-modules"
+    },
+    {
       "id": "workflow-manager",
       "name": "Workflow & Plugin Manager",
       "version": "1.2.3",
@@ -66,5 +77,5 @@
       "readme": "https://github.com/amarjt/sync-engine-modules"
     }
   ],
-  "signature": "GyFjHD63vv4b5YN8VlucjI1kiT+4pICxCzo/8dGuxEYq1/liDmp6EbhSySpfCRKjpqkevXm25l4PVI8U1X1SfQ=="
+  "signature": "HJsu9+n9pfiUEMGjVJlxpHg78fHeYJA/6ziF/lT7JFKzZghVG1830RrfbQl5a8Bp30V2x+Z1xx7wAz+fmSR4Sw=="
 }
