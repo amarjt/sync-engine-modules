@@ -1,9 +1,9 @@
 /*!
 id: webviewer-youtube-enhancer
 name: Web Viewer YouTube Enhancer
-icon: youtube
+icon: play-circle
 description: Enhancer for YouTube inside Obsidian Web Viewer with speed/volume wheel controls, 600% volume booster, A-B & full loop, cinema mode, auto-quality, codec preferences, mini-player/PiP, video filters, screenshot capture, distraction hiding, and timestamped Obsidian note linking.
-version: 1.0.0
+version: 1.0.1
 readme: https://github.com/amarjt/sync-engine-modules
 minPluginVersion: 3.3.0
 */
@@ -21,7 +21,7 @@ const BasePluginSettingTab = PluginSettingTab || class {};
 
 const MODULE_ID = "webviewer-youtube-enhancer";
 const DEFAULT_MODULE_NAME = "Web Viewer YouTube Enhancer";
-const MODULE_VERSION = "1.0.0";
+const MODULE_VERSION = "1.0.1";
 
 const DEFAULT_FILTERS = {
   brightness: 100,
@@ -99,8 +99,48 @@ const DEFAULT_SETTINGS = {
   timestampTemplate: "- [{{time}}]({{url}}) — **{{title}}**",
   screenshotAction: "clipboard-and-save",
   screenshotFolder: "Attachments/YouTube Screenshots",
-  insertScreenshotLink: false
+  insertScreenshotLink: false,
+
+  // Backup & Config Sync
+  syncConfigPath: "Sync Engine Config/webviewer-youtube-enhancer.json",
+  autoSyncConfigFile: false,
+  autoLoadConfigOnStartup: false
 };
+
+function setYouTubeIconSvg(containerEl) {
+  if (!containerEl || typeof document === "undefined") return;
+  const existingSvgs = containerEl.querySelectorAll?.("svg");
+  if (existingSvgs) {
+    for (const s of existingSvgs) s.remove();
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("xmlns", ns);
+  svg.setAttribute("width", "18");
+  svg.setAttribute("height", "18");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("class", "svg-icon wv-yt-svg");
+
+  const frame = document.createElementNS(ns, "rect");
+  frame.setAttribute("x", "2");
+  frame.setAttribute("y", "4");
+  frame.setAttribute("width", "20");
+  frame.setAttribute("height", "16");
+  frame.setAttribute("rx", "5");
+  svg.appendChild(frame);
+
+  const play = document.createElementNS(ns, "polygon");
+  play.setAttribute("points", "10 8.5 16 12 10 15.5 10 8.5");
+  play.setAttribute("fill", "currentColor");
+  svg.appendChild(play);
+
+  containerEl.prepend ? containerEl.prepend(svg) : containerEl.appendChild(svg);
+}
 
 function applyTooltip(el, text) {
   if (!el) return;
@@ -187,10 +227,48 @@ function cloneDefaultSettings() {
 
 function mergeSettings(raw) {
   const base = cloneDefaultSettings();
-  if (!raw || typeof raw !== "object") return base;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return base;
   const merged = { ...base, ...raw };
-  merged.filters = { ...DEFAULT_FILTERS, ...(raw.filters || {}) };
+  merged.filters = { ...DEFAULT_FILTERS, ...(raw.filters && typeof raw.filters === "object" ? raw.filters : {}) };
+  merged.defaultSpeed = Math.min(16, Math.max(0.1, Number(merged.defaultSpeed) || 1.0));
+  merged.speedStep = Math.min(2, Math.max(0.05, Number(merged.speedStep) || 0.25));
+  merged.maxBoostPercent = Math.min(600, Math.max(100, Number(merged.maxBoostPercent) || 600));
+  merged.cinemaOpacity = Math.min(0.98, Math.max(0.2, Number(merged.cinemaOpacity) || 0.85));
   return merged;
+}
+
+function normalizeImportedSettings(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Config JSON must be a JSON object.");
+  }
+  const source =
+    parsed.settings && typeof parsed.settings === "object" && !Array.isArray(parsed.settings)
+      ? parsed.settings
+      : parsed;
+
+  const mapped = { ...source };
+  // Map common Enhancer for YouTube browser extension backup keys when native keys are absent
+  if (mapped.defaultSpeed === undefined && typeof source.speed === "number") mapped.defaultSpeed = source.speed;
+  if (mapped.speedStep === undefined && typeof source.speedvariation === "number") {
+    mapped.speedStep = source.speedvariation;
+  }
+  if (mapped.preferredQuality === undefined && typeof source.quality === "string" && QUALITY_LABELS[source.quality]) {
+    mapped.preferredQuality = source.quality;
+  }
+  if (mapped.hideShorts === undefined && typeof source.hideshorts === "boolean") mapped.hideShorts = source.hideshorts;
+  if (mapped.hideComments === undefined && typeof source.hidecomments === "boolean") {
+    mapped.hideComments = source.hidecomments;
+  }
+  if (mapped.hideRelated === undefined && typeof source.hiderelated === "boolean") {
+    mapped.hideRelated = source.hiderelated;
+  }
+  if (mapped.disableAutoplay === undefined && typeof source.disableautoplay === "boolean") {
+    mapped.disableAutoplay = source.disableautoplay;
+  }
+  if (mapped.cinemaOpacity === undefined && typeof source.backdropopacity === "number") {
+    mapped.cinemaOpacity = source.backdropopacity > 1 ? source.backdropopacity / 100 : source.backdropopacity;
+  }
+  return mergeSettings(mapped);
 }
 
 function buildDistractionCss(settings) {
@@ -438,6 +516,11 @@ const MODULE_CSS = `
 .wv-yt-action {
   position: relative;
 }
+.wv-yt-action .wv-yt-svg {
+  width: var(--icon-size, 18px);
+  height: var(--icon-size, 18px);
+  display: block;
+}
 .wv-yt-action.is-active {
   color: var(--color-red);
 }
@@ -466,7 +549,7 @@ const MODULE_CSS = `
 }
 .wv-yt-header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
@@ -474,12 +557,22 @@ const MODULE_CSS = `
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
   margin-bottom: 12px;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .wv-yt-header-left {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
+  flex: 1 1 auto;
   min-width: 0;
+}
+.wv-yt-header-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wv-yt-settings-btn {
+  flex-shrink: 0;
 }
 .wv-yt-status-icon {
   display: flex;
@@ -499,13 +592,17 @@ const MODULE_CSS = `
 .wv-yt-title {
   font-size: var(--font-ui-medium);
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .wv-yt-subtitle {
   font-size: var(--font-ui-smaller);
   color: var(--text-muted);
+  margin-top: 2px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .wv-yt-tabs {
   display: flex;
@@ -578,6 +675,15 @@ const MODULE_CSS = `
   min-height: 70px;
   font-family: var(--font-monospace);
   font-size: var(--font-ui-smaller);
+}
+.wv-yt-backup-textarea {
+  width: 100%;
+  min-height: 150px;
+  font-family: var(--font-monospace);
+  font-size: var(--font-ui-smaller);
+}
+.wv-yt-hidden-file-input {
+  display: none !important;
 }
 `;
 
@@ -1635,9 +1741,9 @@ class YouTubeEnhancerModal extends BaseModal {
     const header = contentEl.createDiv({ cls: "wv-yt-header" });
     const left = header.createDiv({ cls: "wv-yt-header-left" });
     const iconBox = left.createDiv({ cls: `wv-yt-status-icon ${isYt ? "" : "is-idle"}` });
-    if (typeof setIcon === "function") setIcon(iconBox, "youtube");
+    setYouTubeIconSvg(iconBox);
 
-    const textCol = left.createDiv();
+    const textCol = left.createDiv({ cls: "wv-yt-header-text" });
     textCol.createDiv({
       cls: "wv-yt-title",
       text: st?.meta?.title || (isYt ? "YouTube in Web Viewer" : "Open a YouTube page in Web Viewer")
@@ -1651,7 +1757,7 @@ class YouTubeEnhancerModal extends BaseModal {
           : "Navigate to youtube.com to activate player controls"
     });
 
-    const settingsBtn = header.createEl("button", { text: "Settings" });
+    const settingsBtn = header.createEl("button", { cls: "wv-yt-settings-btn", text: "Settings" });
     applyTooltip(settingsBtn, "Open full Web Viewer YouTube Enhancer settings");
     settingsBtn.addEventListener("click", () => {
       this.close();
@@ -1867,7 +1973,7 @@ class YouTubeEnhancerSettingTab extends BasePluginSettingTab {
     this.module = moduleInstance;
     this._id = id;
     this._customName = moduleInstance ? moduleInstance.getModuleName() : DEFAULT_MODULE_NAME;
-    this.icon = "youtube";
+    this.icon = "play-circle";
   }
 
   get id() {
@@ -2059,6 +2165,140 @@ class YouTubeEnhancerSettingTab extends BasePluginSettingTab {
       });
 
     addToggle(containerEl, "Insert Screenshot Embed into Active Note", "Automatically embeds ![[screenshot.png]] into your active/last Markdown note after saving.", "insertScreenshotLink", false);
+
+    containerEl.createEl("h2", { text: "Backup & Restore (Import / Export Config JSON)" });
+    containerEl.createEl("p", {
+      cls: "setting-item-description",
+      text: "Export, import, or sync your Web Viewer YouTube Enhancer configuration JSON across devices (saved outside .obsidian so Sync Engine syncs it across vaults)."
+    });
+
+    new Setting(containerEl)
+      .setName("Vault Config Sync JSON Path")
+      .setDesc("Vault-relative path for syncing your settings JSON file across devices.")
+      .addText((txt) => {
+        txt.setPlaceholder(DEFAULT_SETTINGS.syncConfigPath);
+        txt.setValue(s.syncConfigPath || DEFAULT_SETTINGS.syncConfigPath);
+        txt.inputEl.addEventListener("blur", () => {
+          s.syncConfigPath = txt.getValue().trim() || DEFAULT_SETTINGS.syncConfigPath;
+          this.module.saveModuleSettings(false);
+        });
+      });
+
+    addToggle(
+      containerEl,
+      "Auto-Save Config JSON on Change",
+      "Automatically updates the Vault Config Sync JSON file whenever you change settings.",
+      "autoSyncConfigFile",
+      false
+    );
+    addToggle(
+      containerEl,
+      "Auto-Load Config JSON on Startup",
+      "Loads settings from the Vault Config Sync JSON file when Obsidian starts (if the file exists).",
+      "autoLoadConfigOnStartup",
+      false
+    );
+
+    let jsonArea = null;
+    const refreshJsonPreview = () => {
+      if (jsonArea) jsonArea.setValue(this.module.exportSettingsJson());
+    };
+
+    new Setting(containerEl)
+      .setName("Sync Vault Config JSON File")
+      .setDesc("Manually push current settings to or restore settings from the Vault Config Sync JSON file.")
+      .addButton((btn) =>
+        btn
+          .setButtonText("Save to Vault JSON")
+          .setCta()
+          .onClick(async () => {
+            await this.module.saveConfigToVaultFile(true);
+          })
+      )
+      .addButton((btn) =>
+        btn
+          .setButtonText("Load from Vault JSON")
+          .onClick(async () => {
+            const res = await this.module.loadConfigFromVaultFile(true);
+            if (res?.ok) this.display();
+          })
+      );
+
+    const fileInput = containerEl.createEl("input", {
+      cls: "wv-yt-hidden-file-input",
+      attr: { type: "file", accept: ".json,application/json" }
+    });
+    fileInput.addEventListener("change", async () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = "";
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const res = await this.module.importSettingsJson(text, { notify: true, syncFile: true });
+        if (res.ok) this.display();
+      } catch (err) {
+        showNotice(`${this.module.getModuleName()}: Failed to read file: ${err.message}`);
+      }
+    });
+
+    new Setting(containerEl)
+      .setName("Export / Import Backup File (.json)")
+      .setDesc("Download a portable .json backup, copy JSON to clipboard, or import a .json config file.")
+      .addButton((btn) =>
+        btn.setButtonText("Download .json").onClick(() => {
+          this.module.downloadSettingsJson();
+        })
+      )
+      .addButton((btn) =>
+        btn.setButtonText("Copy JSON").onClick(async () => {
+          try {
+            await navigator.clipboard.writeText(this.module.exportSettingsJson());
+            showNotice(`${this.module.getModuleName()}: Config JSON copied to clipboard.`);
+          } catch (_) {
+            showNotice(`${this.module.getModuleName()}: Could not access clipboard.`);
+          }
+        })
+      )
+      .addButton((btn) =>
+        btn.setButtonText("Import .json File").onClick(() => {
+          fileInput.click();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName("Raw Config JSON")
+      .setDesc("Inspect, copy, or paste a config JSON payload below, then click Apply Imported JSON.")
+      .addTextArea((ta) => {
+        jsonArea = ta;
+        ta.inputEl.addClass("wv-yt-backup-textarea");
+        ta.setValue(this.module.exportSettingsJson());
+      });
+
+    new Setting(containerEl)
+      .addButton((btn) =>
+        btn.setButtonText("Refresh JSON Preview").onClick(() => {
+          refreshJsonPreview();
+        })
+      )
+      .addButton((btn) =>
+        btn
+          .setButtonText("Apply Imported JSON")
+          .setCta()
+          .onClick(async () => {
+            if (!jsonArea) return;
+            const res = await this.module.importSettingsJson(jsonArea.getValue(), { notify: true, syncFile: true });
+            if (res.ok) this.display();
+          })
+      )
+      .addButton((btn) =>
+        btn
+          .setButtonText("Reset Defaults")
+          .setWarning()
+          .onClick(async () => {
+            await this.module.resetToDefaultSettings(true);
+            this.display();
+          })
+      );
   }
 }
 
@@ -2091,11 +2331,118 @@ class WebViewerYouTubeEnhancerModule {
     return meta?.name || DEFAULT_MODULE_NAME;
   }
 
-  saveModuleSettings() {
+  saveModuleSettings(allowFileSync = true) {
     try {
       this.moduleSettings = mergeSettings(this.moduleSettings);
       if (this.ctx.saveSettings) this.ctx.saveSettings();
+      if (allowFileSync && this.moduleSettings.autoSyncConfigFile && this.moduleSettings.syncConfigPath) {
+        void this.saveConfigToVaultFile(false);
+      }
     } catch (_) {}
+  }
+
+  exportSettingsJson() {
+    return JSON.stringify(
+      {
+        moduleId: this.getModuleId(),
+        version: MODULE_VERSION,
+        exportedAt: new Date().toISOString(),
+        settings: mergeSettings(this.moduleSettings)
+      },
+      null,
+      2
+    );
+  }
+
+  downloadSettingsJson() {
+    try {
+      const json = this.exportSettingsJson();
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `${MODULE_ID}-config-${dateStr}.json`;
+      document.body?.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showNotice(`${this.getModuleName()}: Downloaded config JSON backup.`);
+    } catch (err) {
+      showNotice(`${this.getModuleName()}: Download failed: ${err.message}`);
+    }
+  }
+
+  async importSettingsJson(rawJson, { notify = true, syncFile = true } = {}) {
+    try {
+      const parsed = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
+      this.moduleSettings = normalizeImportedSettings(parsed);
+      this.saveModuleSettings(syncFile);
+      await this.refreshAllWebViews();
+      this.updateAllBadges();
+      if (notify) {
+        showNotice(`${this.getModuleName()}: Imported and applied config JSON.`);
+      }
+      return { ok: true };
+    } catch (err) {
+      if (notify) {
+        showNotice(`${this.getModuleName()}: Invalid config JSON (${err.message}).`);
+      }
+      return { ok: false, error: err.message };
+    }
+  }
+
+  async saveConfigToVaultFile(notify = true) {
+    const adapter = this.ctx.app?.vault?.adapter;
+    const rawPath = (this.moduleSettings.syncConfigPath || DEFAULT_SETTINGS.syncConfigPath)
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "");
+    if (!adapter || !rawPath) {
+      if (notify) showNotice(`${this.getModuleName()}: Vault adapter or config path unavailable.`);
+      return { ok: false };
+    }
+    const lastSlash = rawPath.lastIndexOf("/");
+    if (lastSlash > 0) {
+      await this.ensureVaultFolder(rawPath.slice(0, lastSlash));
+    }
+    try {
+      await adapter.write(rawPath, this.exportSettingsJson());
+      if (notify) showNotice(`${this.getModuleName()}: Saved config JSON to "${rawPath}".`);
+      return { ok: true, path: rawPath };
+    } catch (err) {
+      if (notify) showNotice(`${this.getModuleName()}: Failed saving config JSON: ${err.message}`);
+      return { ok: false, error: err.message };
+    }
+  }
+
+  async loadConfigFromVaultFile(notify = true) {
+    const adapter = this.ctx.app?.vault?.adapter;
+    const rawPath = (this.moduleSettings.syncConfigPath || DEFAULT_SETTINGS.syncConfigPath)
+      .replace(/\\/g, "/")
+      .replace(/^\/+/, "");
+    if (!adapter || !rawPath) {
+      if (notify) showNotice(`${this.getModuleName()}: Vault adapter or config path unavailable.`);
+      return { ok: false };
+    }
+    try {
+      if (!(await adapter.exists(rawPath))) {
+        if (notify) showNotice(`${this.getModuleName()}: No config JSON found at "${rawPath}".`);
+        return { ok: false };
+      }
+      const text = await adapter.read(rawPath);
+      return await this.importSettingsJson(text, { notify, syncFile: false });
+    } catch (err) {
+      if (notify) showNotice(`${this.getModuleName()}: Failed loading config JSON: ${err.message}`);
+      return { ok: false, error: err.message };
+    }
+  }
+
+  async resetToDefaultSettings(notify = true) {
+    this.moduleSettings = cloneDefaultSettings();
+    this.saveModuleSettings(true);
+    await this.refreshAllWebViews();
+    this.updateAllBadges();
+    if (notify) showNotice(`${this.getModuleName()}: Settings reset to defaults.`);
   }
 
   openModuleSettings() {
@@ -2127,6 +2474,9 @@ class WebViewerYouTubeEnhancerModule {
   start = async () => {
     const { app, registerCss, addCommand } = this.ctx;
     this.moduleSettings = mergeSettings(this.moduleSettings);
+    if (this.moduleSettings.autoLoadConfigOnStartup && this.moduleSettings.syncConfigPath) {
+      await this.loadConfigFromVaultFile(false);
+    }
 
     if (registerCss) {
       this.cleanups.push(registerCss(MODULE_CSS));
@@ -2178,7 +2528,7 @@ class WebViewerYouTubeEnhancerModule {
     regCmd({
       id: "open-controls",
       name: "YouTube Enhancer: Open controls for active Web Viewer tab",
-      icon: "youtube",
+      icon: "play-circle",
       checkCallback: (checking) =>
         withActiveYt(checking, (v) => new YouTubeEnhancerModal(app, this, v).open())
     });
@@ -2259,6 +2609,18 @@ class WebViewerYouTubeEnhancerModule {
       checkCallback: (checking) =>
         withActiveYt(checking, (v) => this.invokeGuestMethod(v, "insertTimestamp()"))
     });
+    regCmd({
+      id: "save-config-backup",
+      name: "YouTube Enhancer: Save config backup to vault JSON file",
+      icon: "download",
+      callback: () => void this.saveConfigToVaultFile(true)
+    });
+    regCmd({
+      id: "load-config-backup",
+      name: "YouTube Enhancer: Load config backup from vault JSON file",
+      icon: "upload",
+      callback: () => void this.loadConfigFromVaultFile(true)
+    });
 
     if (typeof this.ctx.removeCommand === "function") {
       this.cleanups.push(() => {
@@ -2333,9 +2695,10 @@ class WebViewerYouTubeEnhancerModule {
     let actionBtn = null;
     let badgeEl = null;
     if (typeof view.addAction === "function") {
-      actionBtn = view.addAction("youtube", this.getModuleName(), () => {
+      actionBtn = view.addAction("play-circle", this.getModuleName(), () => {
         new YouTubeEnhancerModal(this.ctx.app, this, view).open();
       });
+      setYouTubeIconSvg(actionBtn);
       actionBtn.addClass("wv-yt-action");
       applyTooltip(actionBtn, this.getModuleName());
       badgeEl = actionBtn.createSpan({ cls: "wv-yt-badge is-hidden", text: "" });
@@ -2722,6 +3085,7 @@ export {
   FILTER_PRESETS,
   buildDistractionCss,
   buildGuestEnhancerPayload,
+  normalizeImportedSettings,
   isYouTubeUrl,
   formatSeconds
 };

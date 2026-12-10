@@ -68,12 +68,12 @@
     {
       "id": "webviewer-youtube-enhancer",
       "name": "Web Viewer YouTube Enhancer",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Enhancer for YouTube inside Obsidian Web Viewer with speed/volume wheel controls, 600% volume booster, A-B & full loop, cinema mode, auto-quality, codec preferences, mini-player/PiP, video filters, screenshot capture, distraction hiding, and timestamped Obsidian note linking.",
-      "icon": "youtube",
+      "icon": "play-circle",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/webviewer-youtube-enhancer.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "fefcc75c6b360f3712c9d95c411463f9e5bdb7aea810d5868c718e2bae602f2b",
+      "integrity": "7ea9cd630eb2271ef47b27c5c1a1ec30ebd6f72be207ee4bc5f799c2001bbc3d",
       "readme": "https://github.com/amarjt/sync-engine-modules"
     },
     {
@@ -88,5 +88,5 @@
       "readme": "https://github.com/amarjt/sync-engine-modules"
     }
   ],
-  "signature": "bXVMEYh2ABHqBgjZIcay64jy1SjF6sg1rw7tAcAZ5GAv+P4wVDAXeIXL1SIbSa6qiIIQX55+TbCKMx7QYvyWug=="
+  "signature": "mDW8UdvqyMQ2Lt32zbc0FN1JSRsCrFvRwG56dkB9H42cvTxP+Ta7RTtQv5HhwLFOsm9+1v5rQl/tkPxR3cbSsw=="
 }
