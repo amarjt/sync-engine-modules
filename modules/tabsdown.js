@@ -3,7 +3,7 @@ name: Tabsdown (Patched)
 icon: panel-top
 description: Accessible tabbed blocks for Markdown with keystroke isolation, scoped observers, zero layout thrashing, Tab-Panels visual styling, and Command Palette insertion commands.
 author: mgmeyers (patched for Sync Engine)
-version: 1.6.3
+version: 1.6.4
 */
 
 function getPluginClass() {
@@ -187,12 +187,57 @@ const TabsdownPlugin = getPluginClass();
 export default class TabsdownSyncModule extends TabsdownPlugin {
   onload() {
     super.onload();
+    this._popoutCssCleanups = [];
+    this._styledPopoutDocs = new WeakSet();
     this.injectCustomCss();
+    this.setupPopoutCssSync();
   }
 
   onunload() {
+    if (Array.isArray(this._popoutCssCleanups)) {
+      for (const fn of this._popoutCssCleanups) {
+        try { fn(); } catch (_) {}
+      }
+      this._popoutCssCleanups = [];
+    }
     this.removeCustomCss();
     super.onunload();
+  }
+
+  setupPopoutCssSync() {
+    const syncDoc = (doc) => {
+      if (!doc || doc === (typeof document !== "undefined" ? document : null) || this._styledPopoutDocs.has(doc)) return;
+      const win = doc.defaultView;
+      const mainStyle = document.getElementById("sync-engine-tabsdown-tabpanels-css");
+      if (!win || !mainStyle || typeof win.CSSStyleSheet !== "function" || !Array.isArray(doc.adoptedStyleSheets)) return;
+      try {
+        const sheet = new win.CSSStyleSheet();
+        sheet.replaceSync(mainStyle.textContent || "");
+        doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+        this._styledPopoutDocs.add(doc);
+        this._popoutCssCleanups.push(() => {
+          try {
+            doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+          } catch (_) {}
+        });
+      } catch (_) {}
+    };
+    const workspace = this.app?.workspace;
+    if (!workspace) return;
+    const syncAll = () => {
+      workspace.iterateAllLeaves((leaf) => {
+        const d = leaf?.view?.containerEl?.ownerDocument;
+        if (d) syncDoc(d);
+      });
+    };
+    const winRef = workspace.on("window-open", (_wsWin, win) => {
+      if (win?.document) syncDoc(win.document);
+      syncAll();
+    });
+    const layoutRef = workspace.on("layout-change", syncAll);
+    this._popoutCssCleanups.push(() => workspace.offref?.(winRef));
+    this._popoutCssCleanups.push(() => workspace.offref?.(layoutRef));
+    syncAll();
   }
 
   injectCustomCss() {

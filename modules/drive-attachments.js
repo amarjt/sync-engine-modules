@@ -2,7 +2,7 @@
 name: Drive Attachments
 icon: paperclip
 description: Auto-upload pasted and dropped attachments to Google Drive with inline previews and durable URLs.
-version: 1.0.0
+version: 1.0.1
 readme: https://sync.consensia.cc/
 */
 
@@ -196,7 +196,7 @@ class DriveAttachmentsSettingTab extends PluginSettingTab {
         get name() {
           return moduleInstance ? moduleInstance.getModuleName() : "Drive Attachments";
         },
-        version: "1.0.0",
+        version: "1.0.1",
         minAppVersion: "0.15.0",
         description: "Cloud asset offloader"
       }
@@ -450,7 +450,7 @@ class DriveAttachmentsModule {
     const meta = {
       id: myId,
       name: existing?.name || "Drive Attachments",
-      version: existing?.version || "1.0.0",
+      version: existing?.version || "1.0.1",
       description: existing?.description || "Auto-upload pasted and dropped attachments to Google Drive with inline previews and durable URLs.",
       icon: existing?.icon || "paperclip",
       enabled: existing?.enabled !== undefined ? existing.enabled : true
@@ -485,6 +485,39 @@ class DriveAttachmentsModule {
     // 1. Inject Styles
     if (registerCss) {
       this.cleanups.push(registerCss(MODULE_CSS));
+    }
+    if (app?.workspace) {
+      const styledDocs = new WeakSet();
+      const ensurePopoutCss = (doc) => {
+        if (!doc || doc === (typeof document !== "undefined" ? document : null) || styledDocs.has(doc)) return;
+        const win = doc.defaultView;
+        if (!win || typeof win.CSSStyleSheet !== "function" || !Array.isArray(doc.adoptedStyleSheets)) return;
+        try {
+          const sheet = new win.CSSStyleSheet();
+          sheet.replaceSync(MODULE_CSS);
+          doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+          styledDocs.add(doc);
+          this.cleanups.push(() => {
+            try {
+              doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+            } catch (_) {}
+          });
+        } catch (_) {}
+      };
+      const syncPopouts = () => {
+        app.workspace.iterateAllLeaves((leaf) => {
+          const d = leaf?.view?.containerEl?.ownerDocument;
+          if (d) ensurePopoutCss(d);
+        });
+      };
+      const winRef = app.workspace.on("window-open", (_wsWin, win) => {
+        if (win?.document) ensurePopoutCss(win.document);
+        syncPopouts();
+      });
+      const layoutRef = app.workspace.on("layout-change", syncPopouts);
+      this.cleanups.push(() => app.workspace.offref?.(winRef));
+      this.cleanups.push(() => app.workspace.offref?.(layoutRef));
+      syncPopouts();
     }
 
     // 2. Intercept Clipboard Paste

@@ -2,7 +2,7 @@
 name: Tasks Bases
 icon: list-checks
 description: Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.
-version: 1.0.49
+version: 1.0.50
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -5011,6 +5011,43 @@ export default class TasksBasesSyncModule {
         });
       }
 
+      // Propagate MODULE_CSS to all popout BrowserWindow documents
+      const styledPopoutDocs = new WeakSet();
+      const ensurePopoutCss = (doc) => {
+        if (!doc || doc === (typeof document !== "undefined" ? document : null) || styledPopoutDocs.has(doc)) return;
+        const win = doc.defaultView;
+        if (!win || typeof win.CSSStyleSheet !== "function" || !Array.isArray(doc.adoptedStyleSheets)) return;
+        try {
+          const sheet = new win.CSSStyleSheet();
+          sheet.replaceSync(MODULE_CSS);
+          doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+          styledPopoutDocs.add(doc);
+          this.cleanups.push(() => {
+            try {
+              doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+            } catch (_) {}
+          });
+        } catch (_) {}
+      };
+      if (this.app?.workspace) {
+        const syncPopouts = () => {
+          this.app.workspace.iterateAllLeaves((leaf) => {
+            const d = leaf?.view?.containerEl?.ownerDocument;
+            if (d) ensurePopoutCss(d);
+          });
+        };
+        const winRef = this.app.workspace.on("window-open", (_wsWin, win) => {
+          if (win?.document) ensurePopoutCss(win.document);
+          syncPopouts();
+        });
+        const layoutRef = this.app.workspace.on("layout-change", syncPopouts);
+        this.cleanups.push(() => {
+          this.app.workspace.offref?.(winRef);
+          this.app.workspace.offref?.(layoutRef);
+        });
+        syncPopouts();
+      }
+
       const adapter = this.app?.vault?.adapter;
       const configDir = this.app?.vault?.configDir || ".obsidian";
       const moduleDataDir = `${configDir}/plugins/sync-engine/module-data/${MODULE_ID}`;
@@ -5036,7 +5073,7 @@ export default class TasksBasesSyncModule {
       const manifest = {
         id: MODULE_ID,
         name: "Tasks Bases",
-        version: "1.0.49",
+        version: "1.0.50",
         minAppVersion: "1.10.0",
         dir: moduleDataDir
       };

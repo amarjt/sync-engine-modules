@@ -3,7 +3,7 @@ id: webviewer-adblock
 name: Web Viewer AdBlock
 icon: shield-check
 description: Full-featured AdBlock engine for Obsidian Web Viewer with EasyList/AdGuard filter lists, cosmetic element hiding, YouTube & video ad blocking, popup/anti-adblock defense, per-site allowlisting, and visual ad zapper.
-version: 1.0.0
+version: 1.0.1
 readme: https://github.com/amarjt/sync-engine-modules
 minPluginVersion: 3.3.0
 */
@@ -1306,8 +1306,17 @@ const MODULE_CSS = `
   opacity: 0.65;
   color: var(--text-muted);
 }
+.clickable-icon.wv-adblock-action.is-active,
+.view-action.wv-adblock-action.is-active,
 .wv-adblock-action.is-active {
   color: var(--color-red);
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.clickable-icon.wv-adblock-action.is-active:hover,
+.view-action.wv-adblock-action.is-active:hover,
+.wv-adblock-action.is-active:hover {
+  background-color: var(--background-modifier-hover) !important;
 }
 .wv-adblock-badge {
   position: absolute;
@@ -1466,11 +1475,12 @@ class AdBlockControlModal extends BaseModal {
 
   onOpen() {
     const { contentEl, titleEl } = this;
+    this.module.ensureCssInDocument?.(contentEl?.ownerDocument);
     contentEl.empty();
     contentEl.addClass("wv-adblock-modal");
     titleEl.setText(this.module.getModuleName());
 
-    const webview = this.leafView?.webview;
+    const webview = this.module.resolveWebview(this.leafView);
     const rawUrl = this.module.getWebviewUrl(this.leafView);
     const hostname = extractHostname(rawUrl);
     const isGlobalPaused = !!this.module.moduleSettings.globalPaused;
@@ -1610,7 +1620,7 @@ class WebViewerAdBlockSettingTab extends BasePluginSettingTab {
       manifest: {
         id,
         name: moduleInstance ? moduleInstance.getModuleName() : DEFAULT_MODULE_NAME,
-        version: "1.0.0",
+        version: "1.0.1",
         minAppVersion: "1.8.0",
         description: "Full-featured AdBlock engine for Obsidian Web Viewer"
       }
@@ -1872,6 +1882,7 @@ class WebViewerAdBlockModule {
     this.viewBindings = new WeakMap();
     this.webviewCssKeys = new WeakMap();
     this.tabStats = new WeakMap();
+    this.injectedDocs = new WeakSet();
     this.trackedViews = new Set();
     this.registeredCommands = [];
 
@@ -1980,15 +1991,45 @@ class WebViewerAdBlockModule {
     }
   }
 
+  resolveWebview(view) {
+    if (!view) return null;
+    if (view.webview) return view.webview;
+    const container = view.containerEl || view.contentEl;
+    if (container && typeof container.querySelector === "function") {
+      return container.querySelector("webview");
+    }
+    return null;
+  }
+
+  ensureCssInDocument(doc) {
+    if (!doc || this.injectedDocs.has(doc)) return;
+    const win = doc.defaultView;
+    if (!win || typeof win.CSSStyleSheet !== "function" || !Array.isArray(doc.adoptedStyleSheets)) return;
+    try {
+      const sheet = new win.CSSStyleSheet();
+      sheet.replaceSync(MODULE_CSS);
+      doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+      this.injectedDocs.add(doc);
+      this.cleanups.push(() => {
+        try {
+          if (Array.isArray(doc.adoptedStyleSheets)) {
+            doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
+  }
+
   getWebviewUrl(view) {
     if (!view) return "";
+    const webview = this.resolveWebview(view);
     try {
-      if (typeof view.webview?.getURL === "function") {
-        const u = view.webview.getURL();
+      if (typeof webview?.getURL === "function") {
+        const u = webview.getURL();
         if (u) return u;
       }
     } catch (_) {}
-    return view.url || view.webview?.getAttribute?.("src") || "";
+    return view.url || webview?.getAttribute?.("src") || "";
   }
 
   start = async () => {
@@ -2104,21 +2145,44 @@ class WebViewerAdBlockModule {
       });
     }
 
-    // 5. Attach to Web Viewer leaves now and on workspace changes
+    // 5. Attach to Web Viewer leaves across main & popout windows
     if (app?.workspace) {
+      const timerScope = typeof window !== "undefined" ? window : globalThis;
+      const pendingTimers = new Set();
+      const scheduleRescan = (delayMs) => {
+        const tid = timerScope.setTimeout(() => {
+          pendingTimers.delete(tid);
+          this.scanAllLeaves();
+        }, delayMs);
+        pendingTimers.add(tid);
+      };
+      this.cleanups.push(() => {
+        for (const tid of pendingTimers) timerScope.clearTimeout(tid);
+        pendingTimers.clear();
+      });
+
       const scanLeaves = () => this.scanAllLeaves();
+      const onWindowOpen = (_wsWin, win) => {
+        if (win?.document) this.ensureCssInDocument(win.document);
+        this.scanAllLeaves();
+        scheduleRescan(150);
+        scheduleRescan(500);
+      };
       const layoutRef = app.workspace.on("layout-change", scanLeaves);
       const activeRef = app.workspace.on("active-leaf-change", scanLeaves);
+      const winOpenRef = app.workspace.on("window-open", onWindowOpen);
       this.cleanups.push(() => app.workspace.offref(layoutRef));
       this.cleanups.push(() => app.workspace.offref(activeRef));
+      this.cleanups.push(() => app.workspace.offref(winOpenRef));
       scanLeaves();
     }
 
-    // 6. Periodic lightweight stats sync for the active Web Viewer leaf
-    const statsTimer = window.setInterval(() => {
-      void this.pollActiveLeafStats();
+    // 6. Periodic lightweight stats sync & self-healing across all Web Viewer tabs (main + popouts)
+    const timerScope = typeof window !== "undefined" ? window : globalThis;
+    const statsTimer = timerScope.setInterval(() => {
+      void this.pollAllWebViewers();
     }, 1000);
-    this.cleanups.push(() => window.clearInterval(statsTimer));
+    this.cleanups.push(() => timerScope.clearInterval(statsTimer));
 
     // 7. Load cached filter lists asynchronously and refresh if stale
     void this.loadCachedAndMaybeUpdate();
@@ -2142,7 +2206,7 @@ class WebViewerAdBlockModule {
   getActiveWebViewerView() {
     const activeLeaf = this.ctx.app?.workspace?.activeLeaf;
     const v = activeLeaf?.view;
-    if (v && (v.getViewType?.() === "webviewer" || v.webview)) return v;
+    if (v && (v.getViewType?.() === "webviewer" || this.resolveWebview(v))) return v;
     return null;
   }
 
@@ -2151,7 +2215,7 @@ class WebViewerAdBlockModule {
     if (!workspace) return;
     workspace.iterateAllLeaves((leaf) => {
       const view = leaf?.view;
-      if (view && (view.getViewType?.() === "webviewer" || view.webview)) {
+      if (view && (view.getViewType?.() === "webviewer" || this.resolveWebview(view))) {
         this.attachToView(view);
       }
     });
@@ -2159,8 +2223,12 @@ class WebViewerAdBlockModule {
 
   attachToView(view) {
     if (!view) return;
+    const webview = this.resolveWebview(view);
+    const viewDoc = view.containerEl?.ownerDocument || null;
+    if (viewDoc) this.ensureCssInDocument(viewDoc);
+
     const existing = this.viewBindings.get(view);
-    if (existing && existing.webview === view.webview) {
+    if (existing && existing.webview === webview && existing.doc === viewDoc) {
       return;
     }
     if (existing) {
@@ -2183,7 +2251,6 @@ class WebViewerAdBlockModule {
       viewCleanups.push(() => shieldBtn?.remove());
     }
 
-    const webview = view.webview;
     if (webview) {
       const onDomReady = () => {
         void this.applyProtectionToLeaf(view);
@@ -2210,6 +2277,7 @@ class WebViewerAdBlockModule {
         void this.applyProtectionToLeaf(view);
       };
 
+      webview.addEventListener("did-attach", onDomReady);
       webview.addEventListener("dom-ready", onDomReady);
       webview.addEventListener("did-start-navigation", onStartNav);
       webview.addEventListener("did-navigate", onNav);
@@ -2217,6 +2285,7 @@ class WebViewerAdBlockModule {
       webview.addEventListener("did-navigate-in-page", onNavInPage);
 
       viewCleanups.push(() => {
+        webview.removeEventListener("did-attach", onDomReady);
         webview.removeEventListener("dom-ready", onDomReady);
         webview.removeEventListener("did-start-navigation", onStartNav);
         webview.removeEventListener("did-navigate", onNav);
@@ -2227,6 +2296,7 @@ class WebViewerAdBlockModule {
 
     this.viewBindings.set(view, {
       webview,
+      doc: viewDoc,
       shieldBtn,
       badgeEl,
       cleanups: viewCleanups
@@ -2257,7 +2327,7 @@ class WebViewerAdBlockModule {
   }
 
   async applyProtectionToLeaf(view) {
-    const webview = view?.webview;
+    const webview = this.resolveWebview(view);
     if (!webview) return;
 
     const url = this.getWebviewUrl(view);
@@ -2325,13 +2395,13 @@ class WebViewerAdBlockModule {
   }
 
   async syncStatsFromWebview(view) {
-    const webview = view?.webview;
-    if (!webview || typeof webview.executeJavaScript !== "function") return;
+    const webview = this.resolveWebview(view);
+    if (!webview || typeof webview.executeJavaScript !== "function") return null;
     try {
       const stats = await webview.executeJavaScript(
         "window.__obsAdblockApi ? window.__obsAdblockApi.getStats() : null"
       );
-      if (!stats || typeof stats.blockedCount !== "number") return;
+      if (!stats || typeof stats.blockedCount !== "number") return null;
 
       const prev = this.tabStats.get(webview) || {
         blockedCount: 0,
@@ -2354,13 +2424,32 @@ class WebViewerAdBlockModule {
         this.saveModuleSettings();
       }
       this.updateViewBadge(view);
-    } catch (_) {}
+      return stats;
+    } catch (_) {
+      return null;
+    }
   }
 
-  async pollActiveLeafStats() {
-    const view = this.getActiveWebViewerView();
-    if (view) {
-      await this.syncStatsFromWebview(view);
+  async pollAllWebViewers() {
+    this.scanAllLeaves();
+    for (const view of Array.from(this.trackedViews)) {
+      if (view.containerEl && view.containerEl.isConnected === false) {
+        this.detachFromView(view);
+        this.trackedViews.delete(view);
+        continue;
+      }
+      const webview = this.resolveWebview(view);
+      const binding = this.viewBindings.get(view);
+      const viewDoc = view.containerEl?.ownerDocument || null;
+      if (binding && (binding.webview !== webview || binding.doc !== viewDoc)) {
+        this.attachToView(view);
+      }
+      if (!webview) continue;
+      const stats = await this.syncStatsFromWebview(view);
+      // Self-heal if <webview> reloaded/reattached during move to popout window
+      if (!stats && this.getWebviewUrl(view).startsWith("http")) {
+        await this.applyProtectionToLeaf(view);
+      }
     }
   }
 

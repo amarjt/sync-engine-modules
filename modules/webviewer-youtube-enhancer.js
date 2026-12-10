@@ -2,8 +2,8 @@
 id: webviewer-youtube-enhancer
 name: Web Viewer YouTube Enhancer
 icon: play-circle
-description: Enhancer for YouTube inside Obsidian Web Viewer with speed/volume wheel controls, 600% volume booster, A-B & full loop, cinema mode, auto-quality, codec preferences, mini-player/PiP, video filters, screenshot capture, distraction hiding, and timestamped Obsidian note linking.
-version: 1.0.1
+description: Enhancer for YouTube inside Obsidian Web Viewer with speed/volume wheel controls, A-B & full loop, cinema mode, auto-quality, codec preferences, mini-player/PiP, video filters, screenshot capture, distraction hiding, and timestamped Obsidian note linking.
+version: 1.1.0
 readme: https://github.com/amarjt/sync-engine-modules
 minPluginVersion: 3.3.0
 */
@@ -21,7 +21,7 @@ const BasePluginSettingTab = PluginSettingTab || class {};
 
 const MODULE_ID = "webviewer-youtube-enhancer";
 const DEFAULT_MODULE_NAME = "Web Viewer YouTube Enhancer";
-const MODULE_VERSION = "1.0.1";
+const MODULE_VERSION = "1.1.0";
 
 const DEFAULT_FILTERS = {
   brightness: 100,
@@ -55,16 +55,46 @@ const QUALITY_LABELS = {
   small: "240p"
 };
 
+const YOUTUBE_THEMES = {
+  none: "YouTube Default",
+  amoled: "AMOLED Pure Black",
+  dracula: "Dracula",
+  nord: "Nord",
+  solarized: "Solarized Dark",
+  obsidian: "Obsidian Dark"
+};
+
+const YOUTUBE_THEME_PALETTES = {
+  amoled: { bg: "#000000", bg2: "#0a0a0c", text: "#f4f4f5", muted: "#a1a1aa", accent: "#ef4444" },
+  dracula: { bg: "#282a36", bg2: "#21222c", text: "#f8f8f2", muted: "#6272a4", accent: "#bd93f9" },
+  nord: { bg: "#2e3440", bg2: "#242933", text: "#eceff4", muted: "#9aa5b8", accent: "#88c0d0" },
+  solarized: { bg: "#002b36", bg2: "#073642", text: "#eee8d5", muted: "#93a1a1", accent: "#268bd2" },
+  obsidian: { bg: "#141418", bg2: "#1c1c22", text: "#e4e4e7", muted: "#9ca3af", accent: "#8b5cf6" }
+};
+
 const DEFAULT_SETTINGS = {
   enabled: true,
   showHeaderBadge: true,
   showPlayerBar: true,
+  barPosition: "player",
   barCompact: false,
+  barAutoCollapse: false,
+  barShowSpeed: true,
+  barShowLoop: true,
+  barShowCinema: true,
+  barShowPip: true,
+  barShowFilters: true,
+  barShowScreenshot: true,
+  barShowReversePlaylist: true,
+  barShowNote: true,
 
   // Playback & Audio
+  autoApplySpeed: true,
   defaultSpeed: 1.0,
   rememberSpeedPerSession: true,
   speedStep: 0.25,
+  autoVolumeEnabled: false,
+  defaultVolumePercent: 80,
   defaultBoostPercent: 100,
   maxBoostPercent: 600,
   audioNormalizer: false,
@@ -72,15 +102,25 @@ const DEFAULT_SETTINGS = {
   blockAv1: false,
   blockVp9: false,
   disableAutoplay: true,
+  autoLoop: false,
+  autoPauseOnLoad: false,
+  pauseOtherTabs: false,
+  skipContinueWatching: true,
 
   // Wheel & Shortcuts
   wheelVolume: true,
   wheelVolumeStep: 5,
-  wheelAllowBoost: true,
+  wheelAllowBoost: false,
   wheelSpeed: true,
   keyboardShortcuts: true,
+  ensureNativeShortcuts: true,
 
-  // Visuals & Distractions
+  // Visuals, Themes, Automation & Distractions
+  youtubeTheme: "none",
+  customYoutubeCss: "",
+  autoCinemaMode: false,
+  autoTheaterMode: false,
+  autoExpandDescription: false,
   cinemaOpacity: 0.85,
   scrollMiniPlayer: false,
   redirectShortsToWatch: false,
@@ -90,6 +130,8 @@ const DEFAULT_SETTINGS = {
   hideEndScreens: false,
   hideMerchAndInfo: true,
   hideLiveChat: false,
+  hideHeader: false,
+  disableAmbientMode: true,
   autoSkipAds: true,
 
   // Filters
@@ -232,6 +274,7 @@ function mergeSettings(raw) {
   merged.filters = { ...DEFAULT_FILTERS, ...(raw.filters && typeof raw.filters === "object" ? raw.filters : {}) };
   merged.defaultSpeed = Math.min(16, Math.max(0.1, Number(merged.defaultSpeed) || 1.0));
   merged.speedStep = Math.min(2, Math.max(0.05, Number(merged.speedStep) || 0.25));
+  merged.defaultVolumePercent = Math.min(100, Math.max(0, Number(merged.defaultVolumePercent) ?? 80));
   merged.maxBoostPercent = Math.min(600, Math.max(100, Number(merged.maxBoostPercent) || 600));
   merged.cinemaOpacity = Math.min(0.98, Math.max(0.2, Number(merged.cinemaOpacity) || 0.85));
   return merged;
@@ -314,6 +357,34 @@ function buildDistractionCss(settings) {
   if (settings.hideLiveChat) {
     chunks.push(`#chat, ytd-live-chat-frame { display: none !important; }`);
   }
+  if (settings.hideHeader) {
+    chunks.push(`#masthead-container { display: none !important; } ytd-page-manager { margin-top: 0 !important; }`);
+  }
+  if (settings.disableAmbientMode !== false) {
+    chunks.push(`#cinematics, #cinematics-container, ytd-watch-flexy #cinematics { display: none !important; }`);
+  }
+  const palette = YOUTUBE_THEME_PALETTES[settings.youtubeTheme];
+  if (palette) {
+    chunks.push(`
+      html[dark], ytd-app, #page-manager, #columns, #primary, #secondary, #masthead-container, ytd-masthead {
+        --yt-spec-base-background: ${palette.bg} !important;
+        --yt-spec-raised-background: ${palette.bg2} !important;
+        --yt-spec-menu-background: ${palette.bg2} !important;
+        --yt-spec-text-primary: ${palette.text} !important;
+        --yt-spec-text-secondary: ${palette.muted} !important;
+        --yt-spec-call-to-action: ${palette.accent} !important;
+        background-color: ${palette.bg} !important;
+      }
+      #__obs-yt-enhancer-bar:not(.is-player-pos) {
+        background: ${palette.bg2} !important;
+        border-color: rgba(255, 255, 255, 0.14) !important;
+        color: ${palette.text} !important;
+      }
+    `);
+  }
+  if (settings.customYoutubeCss && typeof settings.customYoutubeCss === "string") {
+    chunks.push(settings.customYoutubeCss);
+  }
   return chunks.join("\n");
 }
 
@@ -338,7 +409,7 @@ const GUEST_STATIC_CSS = `
   z-index: 20;
   user-select: none;
 }
-html:not([dark]) #__obs-yt-enhancer-bar {
+html:not([dark]) #__obs-yt-enhancer-bar:not(.is-player-pos) {
   background: rgba(248, 248, 250, 0.96);
   border-color: rgba(0, 0, 0, 0.12);
   color: #18181b;
@@ -362,8 +433,140 @@ html:not([dark]) #__obs-yt-enhancer-bar {
   background: rgba(255, 255, 255, 0.14);
   margin: 0 3px;
 }
-html:not([dark]) .obs-yt-sep {
+html:not([dark]) #__obs-yt-enhancer-bar:not(.is-player-pos) .obs-yt-sep {
   background: rgba(0, 0, 0, 0.14);
+}
+.obs-yt-btn.is-btn-hidden,
+.obs-yt-group.is-btn-hidden,
+.obs-yt-sep.is-btn-hidden {
+  display: none !important;
+}
+#movie_player .ytp-right-controls:has(#__obs-yt-enhancer-bar.is-player-pos:not(.is-hidden)) {
+  width: auto !important;
+  max-width: none !important;
+  flex: 0 0 auto !important;
+}
+#movie_player .ytp-right-controls:has(#__obs-yt-enhancer-bar.is-player-pos:not(.is-hidden)) .ytp-right-controls-left,
+#movie_player .ytp-right-controls:has(#__obs-yt-enhancer-bar.is-player-pos:not(.is-hidden)) .ytp-right-controls-right {
+  height: 100% !important;
+  align-items: center !important;
+}
+#movie_player .ytp-right-controls:has(#__obs-yt-enhancer-bar.is-player-pos:not(.is-hidden)) .ytp-button {
+  height: 100% !important;
+}
+#movie_player .ytp-chrome-controls:has(#__obs-yt-enhancer-bar.is-player-pos:not(.is-hidden)) .ytp-left-controls {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+}
+#__obs-yt-enhancer-bar.is-player-pos {
+  display: inline-flex !important;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 0;
+  height: 100%;
+  margin: 0 4px 0 0 !important;
+  padding: 0 4px 0 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #ffffff !important;
+  font-family: "YouTube Noto", "YouTube Sans", "Roboto", Arial, Helvetica, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  z-index: 60;
+  position: relative;
+}
+#__obs-yt-enhancer-bar.is-player-pos::after {
+  content: "";
+  width: 1px;
+  height: 20px;
+  align-self: center;
+  margin-left: 6px;
+  background: rgba(255, 255, 255, 0.22);
+  pointer-events: none;
+}
+#__obs-yt-enhancer-bar.is-player-pos.is-compact {
+  margin-right: 2px !important;
+  padding-right: 2px !important;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-spacer,
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-sep {
+  display: none !important;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn.obs-yt-has-icon .obs-yt-btn-label {
+  display: none;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-group {
+  gap: 0;
+  height: 100%;
+  align-items: center;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn {
+  position: relative;
+  height: 100%;
+  min-width: 36px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #ffffff;
+  opacity: 0.94;
+  font-size: 13px;
+  font-weight: 500;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.8));
+  transition: opacity 0.2s cubic-bezier(0.05, 0, 0, 1), color 0.2s ease;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn::before {
+  content: "";
+  position: absolute;
+  inset: 4px 1px;
+  border-radius: 40px;
+  background-color: transparent;
+  pointer-events: none;
+  transition: background-color 0.2s cubic-bezier(0.05, 0, 0, 1);
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn:hover {
+  opacity: 1;
+  color: #ffffff;
+  background: transparent;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn:hover::before {
+  background-color: var(--yt-sys-color-baseline--overlay-button-secondary, rgba(255, 255, 255, 0.1));
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn:active::before {
+  background-color: var(--yt-sys-color-baseline--overlay-tonal-hover, rgba(255, 255, 255, 0.2));
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn svg {
+  width: 21px;
+  height: 21px;
+}
+#__obs-yt-enhancer-bar.is-player-pos.is-auto-collapse:not(:hover) > *:not(#__obs-yt-controls) {
+  display: none !important;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn.is-active {
+  background: transparent;
+  border-color: transparent;
+  color: #ff6b6b;
+  opacity: 1;
+  box-shadow: none;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn.is-active::before {
+  background-color: rgba(255, 78, 69, 0.22);
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn.is-accent {
+  background: transparent;
+  border-color: transparent;
+  color: #ddd6fe;
+  opacity: 1;
+  box-shadow: none;
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn.is-accent::before {
+  background-color: rgba(167, 139, 250, 0.22);
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn[data-obs-tip]::after {
+  bottom: calc(100% + 16px);
 }
 .obs-yt-btn {
   display: inline-flex;
@@ -387,7 +590,7 @@ html:not([dark]) .obs-yt-sep {
 .obs-yt-btn:hover {
   background: rgba(255, 255, 255, 0.12);
 }
-html:not([dark]) .obs-yt-btn:hover {
+html:not([dark]) #__obs-yt-enhancer-bar:not(.is-player-pos) .obs-yt-btn:hover {
   background: rgba(0, 0, 0, 0.08);
 }
 .obs-yt-btn.is-active {
@@ -395,7 +598,7 @@ html:not([dark]) .obs-yt-btn:hover {
   border-color: rgba(239, 68, 68, 0.65);
   color: #fca5a5;
 }
-html:not([dark]) .obs-yt-btn.is-active {
+html:not([dark]) #__obs-yt-enhancer-bar:not(.is-player-pos) .obs-yt-btn.is-active {
   background: rgba(220, 38, 38, 0.14);
   border-color: rgba(220, 38, 38, 0.55);
   color: #b91c1c;
@@ -405,7 +608,7 @@ html:not([dark]) .obs-yt-btn.is-active {
   border-color: rgba(139, 92, 246, 0.6);
   color: #ddd6fe;
 }
-html:not([dark]) .obs-yt-btn.is-accent {
+html:not([dark]) #__obs-yt-enhancer-bar:not(.is-player-pos) .obs-yt-btn.is-accent {
   background: rgba(124, 58, 237, 0.12);
   border-color: rgba(124, 58, 237, 0.5);
   color: #6d28d9;
@@ -416,22 +619,36 @@ html:not([dark]) .obs-yt-btn.is-accent {
   flex-shrink: 0;
   pointer-events: none;
 }
-.obs-yt-btn[data-obs-tip]:hover::after {
+.obs-yt-btn[data-obs-tip]::after {
   content: attr(data-obs-tip);
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 8px);
   left: 50%;
-  transform: translateX(-50%);
-  padding: 4px 8px;
-  border-radius: 5px;
-  background: #09090b;
-  color: #fafafa;
-  font-size: 11px;
+  transform: translateX(-50%) translateY(3px);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(28, 28, 28, 0.9);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  color: #eeeeee;
+  font-family: "YouTube Noto", "YouTube Sans", "Roboto", Arial, Helvetica, sans-serif;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 15px;
+  text-shadow: 0 0 2px rgba(0, 0, 0, 0.8);
   white-space: nowrap;
   pointer-events: none;
+  opacity: 0;
   z-index: 99999;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.32);
+  transition: opacity 0.15s cubic-bezier(0.05, 0, 0, 1), transform 0.15s cubic-bezier(0.05, 0, 0, 1);
+}
+.obs-yt-btn[data-obs-tip]:hover::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+#__obs-yt-enhancer-bar.is-player-pos .obs-yt-btn[data-obs-tip]::after {
+  box-shadow: none;
 }
 .obs-yt-spacer {
   flex: 1 1 auto;
@@ -521,8 +738,17 @@ const MODULE_CSS = `
   height: var(--icon-size, 18px);
   display: block;
 }
+.clickable-icon.wv-yt-action.is-active,
+.view-action.wv-yt-action.is-active,
 .wv-yt-action.is-active {
   color: var(--color-red);
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+.clickable-icon.wv-yt-action.is-active:hover,
+.view-action.wv-yt-action.is-active:hover,
+.wv-yt-action.is-active:hover {
+  background-color: var(--background-modifier-hover) !important;
 }
 .wv-yt-badge {
   position: absolute;
@@ -544,8 +770,54 @@ const MODULE_CSS = `
 .wv-yt-badge.is-hidden {
   display: none !important;
 }
+.wv-yt-modal-shell {
+  width: min(680px, 92vw) !important;
+  max-width: 92vw !important;
+}
 .wv-yt-modal {
-  padding: 4px 2px;
+  padding: 6px 4px;
+}
+.wv-yt-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  margin-bottom: 12px;
+}
+.wv-yt-card-title {
+  font-size: var(--font-ui-smaller);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 10px;
+}
+.wv-yt-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.wv-yt-ab-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wv-yt-settings-tab {
+  box-sizing: border-box;
+  display: block;
+}
+.modal.mod-settings .wv-yt-settings-tab {
+  box-sizing: border-box;
+  display: block;
+}
+.wv-yt-modal .setting-item {
+  border-top: 1px solid var(--background-modifier-border);
+  padding: 10px 0;
+}
+.wv-yt-modal .setting-item:first-child {
+  border-top: none;
+  padding-top: 2px;
 }
 .wv-yt-header {
   display: flex;
@@ -670,6 +942,22 @@ const MODULE_CSS = `
   gap: 8px;
   margin-bottom: 12px;
 }
+.wv-yt-gpu-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  font-size: var(--font-ui-smaller);
+  line-height: 1.35;
+}
+.wv-yt-gpu-warning-btn {
+  flex-shrink: 0;
+}
 .wv-yt-setting-textarea {
   width: 100%;
   min-height: 70px;
@@ -712,7 +1000,13 @@ function buildGuestEnhancerPayload(config) {
       filters: Object.assign({}, cfg.filters || {}),
       lastVideoId: null,
       qualityAppliedFor: null,
+      qualityWaitCount: 0,
       autoplayHandledFor: null,
+      cinemaAppliedFor: null,
+      theaterAppliedFor: null,
+      descExpandedFor: null,
+      pausedOnLoadFor: null,
+      volumeAppliedFor: null,
       pendingActions: [],
       audioGraphs: new WeakMap(),
       hookedVideos: new WeakSet(),
@@ -808,10 +1102,12 @@ function buildGuestEnhancerPayload(config) {
         const rules = [];
         if (filterParts.length > 0 || f.flipH) {
           const filterVal = filterParts.length > 0 ? filterParts.join(" ") : "none";
-          const transformVal = f.flipH ? "scaleX(-1)" : "none";
+          const transformVal = f.flipH ? "scaleX(-1) translateZ(0)" : "translateZ(0)";
           rules.push(
             "video.html5-main-video { filter: " + filterVal + " !important; transform: " + transformVal + " !important; }"
           );
+        } else {
+          rules.push("video.html5-main-video { transform: translateZ(0); backface-visibility: hidden; }");
         }
         const opacity = Math.min(0.98, Math.max(0.2, Number(state.config.cinemaOpacity ?? 0.85)));
         rules.push("html.obs-yt-cinema-active #__obs-yt-cinema-backdrop { opacity: " + opacity.toFixed(2) + " !important; }");
@@ -908,6 +1204,12 @@ function buildGuestEnhancerPayload(config) {
         if (!avail.length) return;
         const order = ["highres", "hd2160", "hd1440", "hd1080", "hd720", "large", "medium", "small", "tiny"];
         const startIdx = Math.max(0, order.indexOf(target));
+        const targetIsHd = startIdx >= 0 && startIdx <= 4;
+        const hasHdReady = avail.some((q) => ["highres", "hd2160", "hd1440", "hd1080", "hd720"].includes(q));
+        if (targetIsHd && !hasHdReady && (state.qualityWaitCount || 0) < 8) {
+          state.qualityWaitCount = (state.qualityWaitCount || 0) + 1;
+          return;
+        }
         let chosen = null;
         for (let i = startIdx; i < order.length; i++) {
           if (avail.includes(order[i])) {
@@ -918,7 +1220,7 @@ function buildGuestEnhancerPayload(config) {
         if (!chosen) chosen = avail[0];
         if (chosen && chosen !== "auto") {
           if (typeof player.setPlaybackQualityRange === "function") {
-            player.setPlaybackQualityRange(chosen, chosen);
+            player.setPlaybackQualityRange(chosen, "highres");
           }
           if (typeof player.setPlaybackQuality === "function") {
             player.setPlaybackQuality(chosen);
@@ -939,20 +1241,60 @@ function buildGuestEnhancerPayload(config) {
       }
     };
 
-    const toggleCinemaMode = (forceVal) => {
+    const toggleCinemaMode = (forceVal, notify = true) => {
       const next = typeof forceVal === "boolean" ? forceVal : !state.cinemaMode;
       state.cinemaMode = next;
       let backdrop = document.getElementById("__obs-yt-cinema-backdrop");
       if (!backdrop) {
         backdrop = document.createElement("div");
         backdrop.id = "__obs-yt-cinema-backdrop";
-        backdrop.addEventListener("click", () => toggleCinemaMode(false));
+        backdrop.addEventListener("click", () => toggleCinemaMode(false, true));
         document.body?.appendChild(backdrop);
       }
       document.documentElement.classList.toggle("obs-yt-cinema-active", next);
       syncDynamicSheet();
-      showHud(next ? "Cinema Mode: ON" : "Cinema Mode: OFF");
+      if (notify) showHud(next ? "Cinema Mode: ON" : "Cinema Mode: OFF");
       updateToolbarUi();
+    };
+
+    const enforceWatchAutomations = () => {
+      if (location.pathname !== "/watch") return;
+      const vid = getVideoId() || "watch";
+
+      if (state.config.autoCinemaMode && state.cinemaAppliedFor !== vid) {
+        state.cinemaAppliedFor = vid;
+        toggleCinemaMode(true, false);
+      }
+
+      if (state.config.autoTheaterMode && state.theaterAppliedFor !== vid) {
+        const flexy = document.querySelector("ytd-watch-flexy");
+        if (flexy) {
+          if (!flexy.hasAttribute("theater")) {
+            const sizeBtn = document.querySelector(".ytp-size-button");
+            if (sizeBtn) {
+              sizeBtn.click();
+              state.theaterAppliedFor = vid;
+            }
+          } else {
+            state.theaterAppliedFor = vid;
+          }
+        }
+      }
+
+      if (state.config.autoExpandDescription && state.descExpandedFor !== vid) {
+        const expander = document.querySelector("#description-inline-expander, ytd-text-inline-expander");
+        if (expander) {
+          if (expander.hasAttribute("is-expanded")) {
+            state.descExpandedFor = vid;
+          } else {
+            const expandBtn = expander.querySelector("#expand, tp-yt-paper-button#expand");
+            if (expandBtn) {
+              expandBtn.click();
+              state.descExpandedFor = vid;
+            }
+          }
+        }
+      }
     };
 
     const syncMiniPlayerClass = () => {
@@ -1189,16 +1531,9 @@ function buildGuestEnhancerPayload(config) {
         { d: "m21 8-4-4-4 4" },
         { d: "M17 4v16" }
       ],
-      sliders: [
-        { d: "M4 21v-7" },
-        { d: "M4 10V3" },
-        { d: "M12 21v-9" },
-        { d: "M12 8V3" },
-        { d: "M20 21v-5" },
-        { d: "M20 12V3" },
-        { d: "M2 14h4" },
-        { d: "M10 8h4" },
-        { d: "M18 16h4" }
+      settings: [
+        { d: "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" },
+        { tag: "circle", cx: "12", cy: "12", r: "3" }
       ]
     };
 
@@ -1211,16 +1546,32 @@ function buildGuestEnhancerPayload(config) {
       if (iconKey && ICONS[iconKey]) {
         b.appendChild(makeIcon(ICONS[iconKey]));
       }
+      if (iconKey && text) {
+        b.classList.add("obs-yt-has-icon");
+      }
       if (text) {
         const sp = document.createElement("span");
         sp.className = "obs-yt-btn-label";
         sp.textContent = text;
         b.appendChild(sp);
       }
+      b.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      b.addEventListener("mouseup", (e) => {
+        e.stopPropagation();
+      });
+      b.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      });
       b.addEventListener("click", (e) => {
         e.preventDefault();
         e.stopPropagation();
+        b.blur();
         onClick(e);
+        getPlayer()?.focus?.({ preventScroll: true });
       });
       return b;
     };
@@ -1231,13 +1582,23 @@ function buildGuestEnhancerPayload(config) {
         if (old) old.classList.add("is-hidden");
         return;
       }
+      const barPos = state.config.barPosition || (state.config.showPlayerBar === false ? "hidden" : "player");
+      const rightControls = document.querySelector("#movie_player .ytp-right-controls, #movie_player .ytp-chrome-controls .ytp-right-controls");
       const below = document.querySelector("ytd-watch-flexy #below");
-      if (!below) return;
+      const wantPlayerBar = barPos === "player" && !!rightControls;
+      const targetParent = wantPlayerBar ? rightControls : below;
+      if (!targetParent) return;
 
+      const barVer = "v4";
       let bar = document.getElementById("__obs-yt-enhancer-bar");
+      if (bar && bar.getAttribute("data-obs-bar-ver") !== barVer) {
+        bar.remove();
+        bar = null;
+      }
       if (!bar) {
         bar = document.createElement("div");
         bar.id = "__obs-yt-enhancer-bar";
+        bar.setAttribute("data-obs-bar-ver", barVer);
 
         // Speed group
         const speedGroup = document.createElement("div");
@@ -1258,18 +1619,6 @@ function buildGuestEnhancerPayload(config) {
           })
         );
         bar.appendChild(speedGroup);
-
-        const sep1 = document.createElement("div");
-        sep1.className = "obs-yt-sep";
-        bar.appendChild(sep1);
-
-        // Volume boost group
-        const boostBtn = mkBtn("__obs-yt-boost", "Toggle Volume Boost (click: 100% / 200%, wheel for fine control)", "volume", "100%", () => {
-          const next = state.boostPercent > 100 ? 100 : 200;
-          applyAudioBoost(next);
-          showHud("Volume Boost: " + next + "%");
-        });
-        bar.appendChild(boostBtn);
 
         const sep2 = document.createElement("div");
         sep2.className = "obs-yt-sep";
@@ -1334,16 +1683,35 @@ function buildGuestEnhancerPayload(config) {
           mkBtn("__obs-yt-note", "Insert Timestamp Link into Obsidian Note", "bookmark", "Note", () => requestTimestampNote())
         );
         bar.appendChild(
-          mkBtn("__obs-yt-controls", "Open YouTube Enhancer Controls", "sliders", "", () => queueAction("open-modal", {}))
+          mkBtn("__obs-yt-controls", "Open YouTube Enhancer Settings & Controls", "settings", "", () => queueAction("open-modal", {}))
         );
 
-        below.prepend(bar);
-      } else if (bar.parentElement !== below) {
-        below.prepend(bar);
+        targetParent.prepend(bar);
+      } else if (bar.parentElement !== targetParent || (wantPlayerBar && targetParent.firstElementChild !== bar)) {
+        targetParent.prepend(bar);
       }
 
-      bar.classList.toggle("is-hidden", !state.config.enabled || state.config.showPlayerBar === false);
+      const shouldHideBar =
+        !state.config.enabled || state.config.showPlayerBar === false || barPos === "hidden";
+      bar.classList.toggle("is-hidden", shouldHideBar);
       bar.classList.toggle("is-compact", !!state.config.barCompact);
+      bar.classList.toggle("is-player-pos", wantPlayerBar);
+      bar.classList.toggle("is-auto-collapse", wantPlayerBar && !!state.config.barAutoCollapse);
+
+      const setVis = (id, show) => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("is-btn-hidden", show === false);
+      };
+      const sg = document.getElementById("__obs-yt-speed-val")?.parentElement;
+      if (sg) sg.classList.toggle("is-btn-hidden", state.config.barShowSpeed === false);
+      const lg = document.getElementById("__obs-yt-loop")?.parentElement;
+      if (lg) lg.classList.toggle("is-btn-hidden", state.config.barShowLoop === false);
+      setVis("__obs-yt-cinema", state.config.barShowCinema);
+      setVis("__obs-yt-pip", state.config.barShowPip);
+      setVis("__obs-yt-filter", state.config.barShowFilters);
+      setVis("__obs-yt-shot", state.config.barShowScreenshot);
+      setVis("__obs-yt-rev-pl", state.config.barShowReversePlaylist);
+      setVis("__obs-yt-note", state.config.barShowNote);
       updateToolbarUi();
     };
 
@@ -1357,13 +1725,6 @@ function buildGuestEnhancerPayload(config) {
         const formatted = state.currentSpeed.toFixed(2).replace(/\\.00$/, "") + "x";
         if (lbl) lbl.textContent = formatted;
         speedBtn.classList.toggle("is-active", Math.abs(state.currentSpeed - 1.0) > 0.01);
-      }
-
-      const boostBtn = document.getElementById("__obs-yt-boost");
-      if (boostBtn) {
-        const lbl = boostBtn.querySelector(".obs-yt-btn-label");
-        if (lbl) lbl.textContent = state.boostPercent + "%";
-        boostBtn.classList.toggle("is-active", state.boostPercent > 100);
       }
 
       const loopBtn = document.getElementById("__obs-yt-loop");
@@ -1427,10 +1788,31 @@ function buildGuestEnhancerPayload(config) {
 
         video.addEventListener("loadedmetadata", () => {
           if (!state.config.enabled) return;
-          applyPlaybackSpeed(state.currentSpeed, false);
-          applyAudioBoost(state.boostPercent);
+          if (state.config.autoApplySpeed !== false) {
+            applyPlaybackSpeed(state.currentSpeed, false);
+          }
+          if (state.config.autoVolumeEnabled) {
+            const vid = getVideoId() || "watch";
+            if (state.volumeAppliedFor !== vid) {
+              state.volumeAppliedFor = vid;
+              video.volume = Math.min(1, Math.max(0, (Number(state.config.defaultVolumePercent) || 80) / 100));
+            }
+          }
           applyPreferredQuality();
           enforceDisableAutoplay();
+          enforceWatchAutomations();
+        });
+
+        video.addEventListener("playing", () => {
+          if (!state.config.enabled) return;
+          if (state.config.autoPauseOnLoad) {
+            const vid = getVideoId() || "watch";
+            if (state.pausedOnLoadFor !== vid) {
+              state.pausedOnLoadFor = vid;
+              video.pause();
+              showHud("Auto-Paused");
+            }
+          }
         });
 
         video.addEventListener("timeupdate", () => {
@@ -1454,9 +1836,8 @@ function buildGuestEnhancerPayload(config) {
       }
 
       if (state.config.enabled) {
-        applyPlaybackSpeed(state.currentSpeed, false);
-        if (state.boostPercent > 100 || state.config.audioNormalizer) {
-          applyAudioBoost(state.boostPercent);
+        if (state.config.autoApplySpeed !== false) {
+          applyPlaybackSpeed(state.currentSpeed, false);
         }
         video.loop = !!state.loopVideo;
       }
@@ -1478,11 +1859,18 @@ function buildGuestEnhancerPayload(config) {
       if (vid && vid !== state.lastVideoId) {
         state.lastVideoId = vid;
         state.qualityAppliedFor = null;
+        state.qualityWaitCount = 0;
         state.autoplayHandledFor = null;
+        state.cinemaAppliedFor = null;
+        state.theaterAppliedFor = null;
+        state.descExpandedFor = null;
+        state.pausedOnLoadFor = null;
+        state.volumeAppliedFor = null;
         state.loopA = null;
         state.loopB = null;
         state.loopAbActive = false;
-        if (!state.config.rememberSpeedPerSession) {
+        state.loopVideo = !!state.config.autoLoop;
+        if (state.config.autoApplySpeed !== false && !state.config.rememberSpeedPerSession) {
           state.currentSpeed = state.config.defaultSpeed || 1.0;
         }
       }
@@ -1491,6 +1879,7 @@ function buildGuestEnhancerPayload(config) {
       hookVideoElement();
       applyPreferredQuality();
       enforceDisableAutoplay();
+      enforceWatchAutomations();
       syncMiniPlayerClass();
     };
 
@@ -1500,6 +1889,7 @@ function buildGuestEnhancerPayload(config) {
       hookVideoElement();
       applyPreferredQuality();
       enforceDisableAutoplay();
+      enforceWatchAutomations();
 
       if (state.config.autoSkipAds) {
         try {
@@ -1509,6 +1899,36 @@ function buildGuestEnhancerPayload(config) {
           if (skip) skip.click();
         } catch (_) {}
       }
+
+      if (state.config.skipContinueWatching !== false) {
+        try {
+          const confirmBtn = document.querySelector(
+            "yt-confirm-dialog-renderer #confirm-button button, yt-confirm-dialog-renderer tp-yt-paper-button#confirm-button"
+          );
+          const dialog = confirmBtn?.closest?.("yt-confirm-dialog-renderer");
+          if (dialog && dialog.offsetParent !== null) {
+            confirmBtn.click();
+          }
+        } catch (_) {}
+      }
+    };
+
+    state.handlers = {
+      handleNavigation,
+      tickMaintenance,
+      syncMiniPlayerClass,
+      applyPlaybackSpeed,
+      toggleCinemaMode,
+      toggleLoop,
+      setLoopPointA,
+      setLoopPointB,
+      clearAbLoop,
+      togglePipOrMini,
+      requestScreenshot,
+      requestTimestampNote,
+      getPlayer,
+      getVideo,
+      showHud
     };
 
     if (!state.installed) {
@@ -1518,10 +1938,11 @@ function buildGuestEnhancerPayload(config) {
       document.addEventListener(
         "wheel",
         (e) => {
-          if (!state.config.enabled) return;
+          const h = state.handlers;
+          if (!state.config.enabled || !h) return;
           const playerEl = e.target && e.target.closest ? e.target.closest(".html5-video-player") : null;
           if (!playerEl) return;
-          const video = getVideo();
+          const video = h.getVideo();
           if (!video) return;
 
           if (e.shiftKey && state.config.wheelSpeed) {
@@ -1529,7 +1950,7 @@ function buildGuestEnhancerPayload(config) {
             e.stopPropagation();
             const step = state.config.speedStep || 0.25;
             const dir = e.deltaY < 0 ? 1 : -1;
-            applyPlaybackSpeed(state.currentSpeed + dir * step, true);
+            h.applyPlaybackSpeed(state.currentSpeed + dir * step, true);
             return;
           }
 
@@ -1538,76 +1959,123 @@ function buildGuestEnhancerPayload(config) {
             e.stopPropagation();
             const step = (Number(state.config.wheelVolumeStep) || 5) / 100;
             const dir = e.deltaY < 0 ? 1 : -1;
-
             if (dir > 0) {
-              if (video.volume < 0.999) {
-                video.muted = false;
-                video.volume = Math.min(1, video.volume + step);
-                showHud("Volume: " + Math.round(video.volume * 100) + "%");
-              } else if (state.config.wheelAllowBoost) {
-                const maxB = Number(state.config.maxBoostPercent) || 600;
-                const nextBoost = Math.min(maxB, state.boostPercent + 20);
-                applyAudioBoost(nextBoost);
-                showHud("Volume Boost: " + nextBoost + "%");
-              } else {
-                showHud("Volume: 100%");
-              }
+              video.muted = false;
+              video.volume = Math.min(1, video.volume + step);
             } else {
-              if (state.boostPercent > 100) {
-                const nextBoost = Math.max(100, state.boostPercent - 20);
-                applyAudioBoost(nextBoost);
-                showHud(nextBoost > 100 ? "Volume Boost: " + nextBoost + "%" : "Volume: 100%");
-              } else {
-                video.volume = Math.max(0, video.volume - step);
-                showHud("Volume: " + Math.round(video.volume * 100) + "%");
-              }
+              video.volume = Math.max(0, video.volume - step);
             }
+            h.showHud("Volume: " + Math.round((video.muted ? 0 : video.volume) * 100) + "%");
           }
         },
         { passive: false, capture: true }
       );
 
-      // In-page keyboard shortcuts (ignored when typing in inputs/contenteditable)
+      // In-page keyboard shortcuts (non-conflicting with YouTube native keys + native focus rescue)
       document.addEventListener(
         "keydown",
         (e) => {
-          if (!state.config.enabled || !state.config.keyboardShortcuts) return;
+          const h = state.handlers;
+          if (!state.config.enabled || !h) return;
           const t = e.target;
-          if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+          if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
           if (e.ctrlKey || e.metaKey) return;
 
-          if (e.key === "[" || (e.key === "-" && !e.shiftKey)) {
+          // Rescue focus-sensitive YouTube native shortcuts (Space, Arrows, Home, End) when focus is on body/bar instead of #movie_player
+          if (
+            state.config.ensureNativeShortcuts !== false &&
+            !e.altKey &&
+            !e.shiftKey &&
+            location.pathname === "/watch" &&
+            !(t && t.closest && t.closest(".html5-video-player"))
+          ) {
+            const player = h.getPlayer();
+            const video = h.getVideo();
+            if (player && video) {
+              if (e.key === " " || e.code === "Space") {
+                e.preventDefault();
+                player.focus({ preventScroll: true });
+                if (video.paused) void video.play();
+                else video.pause();
+                return;
+              }
+              if (e.key === "ArrowLeft") {
+                e.preventDefault();
+                player.focus({ preventScroll: true });
+                video.currentTime = Math.max(0, video.currentTime - 5);
+                return;
+              }
+              if (e.key === "ArrowRight") {
+                e.preventDefault();
+                player.focus({ preventScroll: true });
+                video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                player.focus({ preventScroll: true });
+                video.muted = false;
+                video.volume = Math.min(1, video.volume + 0.05);
+                h.showHud("Volume: " + Math.round(video.volume * 100) + "%");
+                return;
+              }
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                player.focus({ preventScroll: true });
+                video.volume = Math.max(0, video.volume - 0.05);
+                h.showHud("Volume: " + Math.round(video.volume * 100) + "%");
+                return;
+              }
+              if (e.key === "Home") {
+                e.preventDefault();
+                player.focus({ preventScroll: true });
+                video.currentTime = 0;
+                return;
+              }
+              if (e.key === "End" && Number.isFinite(video.duration)) {
+                e.preventDefault();
+                player.focus({ preventScroll: true });
+                video.currentTime = video.duration;
+                return;
+              }
+            }
+          }
+
+          if (!state.config.keyboardShortcuts) return;
+
+          if (e.key === "[" && !e.altKey && !e.shiftKey) {
             e.preventDefault();
-            applyPlaybackSpeed(state.currentSpeed - (state.config.speedStep || 0.25), true);
-          } else if (e.key === "]" || (e.key === "=" && !e.shiftKey) || e.key === "+") {
+            h.applyPlaybackSpeed(state.currentSpeed - (state.config.speedStep || 0.25), true);
+          } else if (e.key === "]" && !e.altKey && !e.shiftKey) {
             e.preventDefault();
-            applyPlaybackSpeed(state.currentSpeed + (state.config.speedStep || 0.25), true);
-          } else if (e.key === "\\\\") {
+            h.applyPlaybackSpeed(state.currentSpeed + (state.config.speedStep || 0.25), true);
+          } else if (e.key === "\\\\" && !e.altKey && !e.shiftKey) {
             e.preventDefault();
-            applyPlaybackSpeed(state.config.defaultSpeed || 1.0, true);
-          } else if (e.key.toLowerCase() === "c" && !e.altKey && !e.shiftKey) {
-            toggleCinemaMode();
-          } else if (e.key.toLowerCase() === "l" && e.shiftKey) {
+            h.applyPlaybackSpeed(state.config.defaultSpeed || 1.0, true);
+          } else if (e.key.toLowerCase() === "c" && e.altKey && !e.shiftKey) {
             e.preventDefault();
-            toggleLoop();
-          } else if (e.key.toLowerCase() === "a" && e.shiftKey) {
+            h.toggleCinemaMode();
+          } else if (e.key.toLowerCase() === "l" && e.shiftKey && !e.altKey) {
             e.preventDefault();
-            setLoopPointA();
-          } else if (e.key.toLowerCase() === "b" && e.shiftKey) {
+            h.toggleLoop();
+          } else if (e.key.toLowerCase() === "a" && e.shiftKey && !e.altKey) {
             e.preventDefault();
-            setLoopPointB();
-          } else if (e.key.toLowerCase() === "x" && e.shiftKey) {
+            h.setLoopPointA();
+          } else if (e.key.toLowerCase() === "b" && e.shiftKey && !e.altKey) {
             e.preventDefault();
-            clearAbLoop();
-          } else if (e.key.toLowerCase() === "p" && e.shiftKey) {
+            h.setLoopPointB();
+          } else if (e.key.toLowerCase() === "x" && e.shiftKey && !e.altKey) {
             e.preventDefault();
-            void togglePipOrMini();
-          } else if (e.key.toLowerCase() === "s" && e.altKey) {
+            h.clearAbLoop();
+          } else if (e.key.toLowerCase() === "p" && e.altKey && !e.shiftKey) {
             e.preventDefault();
-            requestScreenshot();
-          } else if (e.key.toLowerCase() === "n" && e.altKey) {
+            void h.togglePipOrMini();
+          } else if (e.key.toLowerCase() === "s" && e.altKey && !e.shiftKey) {
             e.preventDefault();
-            requestTimestampNote();
+            h.requestScreenshot();
+          } else if (e.key.toLowerCase() === "n" && e.altKey && !e.shiftKey) {
+            e.preventDefault();
+            h.requestTimestampNote();
           }
         },
         true
@@ -1617,10 +2085,11 @@ function buildGuestEnhancerPayload(config) {
       window.addEventListener(
         "scroll",
         () => {
+          const h = state.handlers;
           if (!state.config.enabled || !state.config.scrollMiniPlayer || location.pathname !== "/watch") {
             if (state.miniScrolled) {
               state.miniScrolled = false;
-              syncMiniPlayerClass();
+              h?.syncMiniPlayerClass?.();
             }
             return;
           }
@@ -1630,7 +2099,7 @@ function buildGuestEnhancerPayload(config) {
           const shouldFloat = rect.bottom < 40;
           if (shouldFloat !== state.miniScrolled) {
             state.miniScrolled = shouldFloat;
-            syncMiniPlayerClass();
+            h?.syncMiniPlayerClass?.();
           }
         },
         { passive: true }
@@ -1638,28 +2107,57 @@ function buildGuestEnhancerPayload(config) {
 
       document.addEventListener("fullscreenchange", () => {
         state.isFullscreen = !!document.fullscreenElement;
-        syncMiniPlayerClass();
+        state.handlers?.syncMiniPlayerClass?.();
       });
 
-      window.addEventListener("yt-navigate-finish", () => setTimeout(handleNavigation, 80));
-      window.addEventListener("yt-page-data-updated", () => setTimeout(handleNavigation, 120));
-
-      setInterval(tickMaintenance, 900);
+      window.addEventListener("yt-navigate-finish", () => setTimeout(() => state.handlers?.handleNavigation?.(), 80));
+      window.addEventListener("yt-page-data-updated", () => setTimeout(() => state.handlers?.handleNavigation?.(), 120));
     }
+
+    if (state.maintTimer) clearInterval(state.maintTimer);
+    state.maintTimer = setInterval(() => state.handlers?.tickMaintenance?.(), 900);
 
     applyCodecPatch();
     syncDynamicSheet();
     handleNavigation();
+
+    const detectSoftwareRenderer = () => {
+      if (typeof state.isSoftwareRenderer === "boolean") return state.isSoftwareRenderer;
+      try {
+        const c = document.createElement("canvas");
+        const gl = c.getContext("webgl") || c.getContext("experimental-webgl");
+        if (!gl) {
+          state.isSoftwareRenderer = true;
+          return true;
+        }
+        const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+        const r = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : "";
+        state.isSoftwareRenderer = /swiftshader|llvmpipe|software|microsoft basic render/i.test(r);
+      } catch (_) {
+        state.isSoftwareRenderer = false;
+      }
+      return state.isSoftwareRenderer;
+    };
 
     // Guest control API invoked by Obsidian host
     window.__obsYtEnhancerApi = {
       getStateAndDrain: () => {
         const actions = state.pendingActions.splice(0, state.pendingActions.length);
         const video = getVideo();
+        const player = getPlayer();
         const meta = getVideoMeta();
+        const pq = typeof video?.getVideoPlaybackQuality === "function" ? video.getVideoPlaybackQuality() : null;
+        const qualityLabel = typeof player?.getPlaybackQualityLabel === "function" ? player.getPlaybackQualityLabel() : "";
         return {
           isWatch: location.pathname === "/watch",
+          playing: Boolean(video && !video.paused && !video.ended),
           meta,
+          videoWidth: video?.videoWidth || 0,
+          videoHeight: video?.videoHeight || 0,
+          qualityLabel: qualityLabel || "",
+          droppedFrames: pq?.droppedVideoFrames || 0,
+          totalFrames: pq?.totalVideoFrames || 0,
+          isSoftwareRenderer: detectSoftwareRenderer(),
           speed: state.currentSpeed,
           boostPercent: state.boostPercent,
           volumePercent: video ? Math.round((video.muted ? 0 : video.volume) * 100) : 100,
@@ -1673,6 +2171,80 @@ function buildGuestEnhancerPayload(config) {
           filters: state.filters,
           actions
         };
+      },
+      pause: () => {
+        const v = getVideo();
+        if (v && !v.paused) v.pause();
+      },
+      handleNativeKey: (key, shiftKey) => {
+        const player = getPlayer();
+        const video = getVideo();
+        if (!video) return false;
+        const low = String(key || "").toLowerCase();
+        player?.focus?.({ preventScroll: true });
+        if ((key === " " || low === "k") && !shiftKey) {
+          if (video.paused) void video.play();
+          else video.pause();
+          return true;
+        }
+        if (key === "ArrowLeft" && !shiftKey) {
+          video.currentTime = Math.max(0, video.currentTime - 5);
+          return true;
+        }
+        if (key === "ArrowRight" && !shiftKey) {
+          video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
+          return true;
+        }
+        if (low === "j" && !shiftKey) {
+          video.currentTime = Math.max(0, video.currentTime - 10);
+          return true;
+        }
+        if (low === "l" && !shiftKey) {
+          video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10);
+          return true;
+        }
+        if (key === "ArrowUp" && !shiftKey) {
+          video.muted = false;
+          video.volume = Math.min(1, video.volume + 0.05);
+          return true;
+        }
+        if (key === "ArrowDown" && !shiftKey) {
+          video.volume = Math.max(0, video.volume - 0.05);
+          return true;
+        }
+        if (low === "m" && !shiftKey) {
+          video.muted = !video.muted;
+          return true;
+        }
+        if (low === "f" && !shiftKey) {
+          document.querySelector(".ytp-fullscreen-button")?.click();
+          return true;
+        }
+        if (low === "t" && !shiftKey) {
+          document.querySelector(".ytp-size-button")?.click();
+          return true;
+        }
+        if (low === "c" && !shiftKey) {
+          document.querySelector(".ytp-subtitles-button")?.click();
+          return true;
+        }
+        if (low === "i" && !shiftKey) {
+          document.querySelector(".ytp-miniplayer-button")?.click();
+          return true;
+        }
+        if (key >= "0" && key <= "9" && !shiftKey && Number.isFinite(video.duration)) {
+          video.currentTime = (Number(key) / 10) * video.duration;
+          return true;
+        }
+        if ((key === "<" || (key === "," && shiftKey))) {
+          applyPlaybackSpeed(state.currentSpeed - 0.25, true);
+          return true;
+        }
+        if ((key === ">" || (key === "." && shiftKey))) {
+          applyPlaybackSpeed(state.currentSpeed + 0.25, true);
+          return true;
+        }
+        return false;
       },
       setSpeed: (val) => applyPlaybackSpeed(val, true),
       stepSpeed: (delta) => applyPlaybackSpeed(state.currentSpeed + delta, true),
@@ -1723,12 +2295,23 @@ class YouTubeEnhancerModal extends BaseModal {
     this.render();
   }
 
+  onClose() {
+    const wv = this.module.resolveWebview(this.leafView);
+    if (wv && typeof wv.focus === "function") {
+      try {
+        wv.focus();
+      } catch (_) {}
+    }
+  }
+
   async refreshState() {
     this.guestState = await this.module.fetchGuestState(this.leafView);
   }
 
   render() {
-    const { contentEl, titleEl } = this;
+    const { contentEl, titleEl, modalEl } = this;
+    this.module.ensureCssInDocument(contentEl?.ownerDocument);
+    modalEl?.addClass?.("wv-yt-modal-shell");
     contentEl.empty();
     contentEl.addClass("wv-yt-modal");
     titleEl.setText(this.module.getModuleName());
@@ -1748,27 +2331,64 @@ class YouTubeEnhancerModal extends BaseModal {
       cls: "wv-yt-title",
       text: st?.meta?.title || (isYt ? "YouTube in Web Viewer" : "Open a YouTube page in Web Viewer")
     });
+    const resStr =
+      st?.videoWidth && st?.videoHeight
+        ? `${st.videoWidth}×${st.videoHeight}${st.qualityLabel ? ` (${st.qualityLabel})` : ""} · ${st.droppedFrames || 0} dropped`
+        : "";
     textCol.createDiv({
       cls: "wv-yt-subtitle",
       text: st?.meta?.channel
-        ? `${st.meta.channel} · ${st.meta.timeFormatted} / ${st.meta.durationFormatted}`
+        ? `${st.meta.channel}${resStr ? ` · ${resStr}` : ""} · ${st.meta.timeFormatted} / ${st.meta.durationFormatted}`
         : isYt
-          ? "Ready on YouTube"
+          ? resStr || "Ready on YouTube"
           : "Navigate to youtube.com to activate player controls"
     });
 
-    const settingsBtn = header.createEl("button", { cls: "wv-yt-settings-btn", text: "Settings" });
+    const settingsBtn = header.createEl("button", {
+      cls: "clickable-icon wv-yt-settings-btn",
+      attr: { "aria-label": "Open Web Viewer YouTube Enhancer settings" }
+    });
+    if (typeof setIcon === "function") {
+      setIcon(settingsBtn, "settings");
+    } else {
+      settingsBtn.setText("Settings");
+    }
     applyTooltip(settingsBtn, "Open full Web Viewer YouTube Enhancer settings");
     settingsBtn.addEventListener("click", () => {
       this.close();
       this.module.openModuleSettings();
     });
 
+    if (st?.isSoftwareRenderer) {
+      const warn = contentEl.createDiv({ cls: "wv-yt-gpu-warning" });
+      warn.createDiv({
+        text: "Software GPU rendering detected (Obsidian Hardware Acceleration is OFF). Enable Hardware Acceleration in Obsidian Settings and restart for sharp 60fps playback, or force lightweight H.264."
+      });
+      const h264Active = !!(this.module.moduleSettings.blockAv1 && this.module.moduleSettings.blockVp9);
+      const fixBtn = warn.createEl("button", {
+        cls: `wv-yt-gpu-warning-btn ${h264Active ? "" : "mod-cta"}`,
+        text: h264Active ? "H.264 Active" : "Use Smooth H.264"
+      });
+      applyTooltip(fixBtn, "Block AV1 & VP9 codecs so CPU decodes H.264 smoothly");
+      fixBtn.disabled = h264Active;
+      fixBtn.addEventListener("click", async () => {
+        this.module.moduleSettings.blockAv1 = true;
+        this.module.moduleSettings.blockVp9 = true;
+        this.module.saveModuleSettings();
+        await this.module.refreshAllWebViews();
+        try {
+          this.module.resolveWebview(this.leafView)?.reload?.();
+        } catch (_) {}
+        this.render();
+      });
+    }
+
     // Tabs
     const tabs = contentEl.createDiv({ cls: "wv-yt-tabs" });
     const tabDefs = [
-      { id: "playback", label: "Playback & Loop" },
-      { id: "filters", label: "Video Filters" },
+      { id: "playback", label: "Controls" },
+      { id: "automation", label: "Automation" },
+      { id: "filters", label: "Themes & Filters" },
       { id: "distractions", label: "Distractions" }
     ];
     for (const td of tabDefs) {
@@ -1785,6 +2405,8 @@ class YouTubeEnhancerModal extends BaseModal {
 
     if (this.activeTab === "playback") {
       this.renderPlaybackTab(contentEl, st, isYt);
+    } else if (this.activeTab === "automation") {
+      this.renderAutomationTab(contentEl);
     } else if (this.activeTab === "filters") {
       this.renderFiltersTab(contentEl, st, isYt);
     } else {
@@ -1792,9 +2414,39 @@ class YouTubeEnhancerModal extends BaseModal {
     }
   }
 
+  renderAutomationTab(container) {
+    const s = this.module.moduleSettings;
+    const card = container.createDiv({ cls: "wv-yt-card" });
+    card.createDiv({ cls: "wv-yt-card-title", text: "Automatic Behavior" });
+    const addToggle = (name, desc, key) => {
+      new Setting(card)
+        .setName(name)
+        .setDesc(desc)
+        .addToggle((t) =>
+          t.setValue(!!s[key]).onChange(async (val) => {
+            s[key] = val;
+            this.module.saveModuleSettings();
+            await this.module.applyEnhancerToLeaf(this.leafView);
+          })
+        );
+    };
+
+    addToggle("Auto Cinema Mode", "Automatically dim the page around the player when a video loads.", "autoCinemaMode");
+    addToggle("Auto Theater Mode", "Automatically expand YouTube's player to wide Theater Mode on watch pages.", "autoTheaterMode");
+    addToggle("Auto Loop Videos", "Automatically enable video Loop whenever a video loads.", "autoLoop");
+    addToggle("Auto Pause on Video Load", "Automatically pause videos when opened until you press Play.", "autoPauseOnLoad");
+    addToggle("Pause Other YouTube Tabs", "Pause playback in other YouTube Web Viewer tabs when a video plays.", "pauseOtherTabs");
+    addToggle("Skip \"Continue Watching?\" Dialog", "Automatically dismiss YouTube's idle pause confirmation prompt.", "skipContinueWatching");
+    addToggle("Auto Expand Description", "Automatically expand the video description and chapters on watch pages.", "autoExpandDescription");
+    addToggle("Auto Apply Default Speed", "Automatically set your preferred default speed when videos load.", "autoApplySpeed");
+    addToggle("Auto Apply Default Volume", "Automatically set starting volume (%) when videos load.", "autoVolumeEnabled");
+    addToggle("Auto Floating Mini-Player on Scroll", "Pin player to bottom-right when scrolling down.", "scrollMiniPlayer");
+    addToggle("Disable YouTube Autoplay", "Automatically turn off Up Next autoplay.", "disableAutoplay");
+  }
+
   renderPlaybackTab(container, st, isYt) {
     const speed = st?.speed ?? this.module.moduleSettings.defaultSpeed ?? 1.0;
-    const boost = st?.boostPercent ?? this.module.moduleSettings.defaultBoostPercent ?? 100;
+    const vol = st?.volumePercent ?? 100;
     const abText = st?.loopAbActive
       ? `${formatSeconds(st.loopA)}–${formatSeconds(st.loopB)}`
       : st?.loopVideo
@@ -1802,17 +2454,19 @@ class YouTubeEnhancerModal extends BaseModal {
         : "Off";
 
     const grid = container.createDiv({ cls: "wv-yt-stats-grid" });
-    const addCard = (val, lbl) => {
+    const addCardStat = (val, lbl) => {
       const c = grid.createDiv({ cls: "wv-yt-stat-card" });
       c.createDiv({ cls: "wv-yt-stat-val", text: val });
       c.createDiv({ cls: "wv-yt-stat-label", text: lbl });
     };
-    addCard(`${Number(speed).toFixed(2).replace(/\.00$/, "")}x`, "Speed");
-    addCard(`${boost}%`, "Audio Gain");
-    addCard(abText, "Loop State");
+    addCardStat(`${Number(speed).toFixed(2).replace(/\.00$/, "")}x`, "Speed");
+    addCardStat(`${vol}%`, "Volume");
+    addCardStat(abText, "Loop State");
 
-    // Quick speed chips
-    const speedRow = container.createDiv({ cls: "wv-yt-presets-row" });
+    // Card 1: Playback Speed
+    const speedCard = container.createDiv({ cls: "wv-yt-card" });
+    speedCard.createDiv({ cls: "wv-yt-card-title", text: "Playback Speed" });
+    const speedRow = speedCard.createDiv({ cls: "wv-yt-presets-row" });
     for (const rate of [0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]) {
       const chip = speedRow.createEl("button", {
         cls: `wv-yt-chip-btn ${Math.abs(speed - rate) < 0.02 ? "is-active" : ""}`,
@@ -1826,9 +2480,9 @@ class YouTubeEnhancerModal extends BaseModal {
       });
     }
 
-    new Setting(container)
-      .setName("Playback Speed")
-      .setDesc("Fine-grained video speed from 0.25x to 4.00x (up to 16x via keyboard/wheel).")
+    new Setting(speedCard)
+      .setName("Fine Speed Slider")
+      .setDesc("Adjust speed from 0.25x to 4.00x (up to 16x via Shift+Wheel or [ / ]). ")
       .addSlider((s) =>
         s
           .setLimits(0.25, 4.0, 0.05)
@@ -1839,22 +2493,12 @@ class YouTubeEnhancerModal extends BaseModal {
           })
       );
 
-    new Setting(container)
-      .setName("Volume Booster (%)")
-      .setDesc("Amplify quiet videos beyond 100% using Web Audio Gain + Dynamics Limiter.")
-      .addSlider((s) =>
-        s
-          .setLimits(100, this.module.moduleSettings.maxBoostPercent || 600, 10)
-          .setValue(boost)
-          .setDynamicTooltip()
-          .onChange(async (val) => {
-            await this.module.invokeGuestMethod(this.leafView, `setBoost(${val})`);
-          })
-      );
-
-    const actions = container.createDiv({ cls: "wv-yt-actions-row" });
-    const addActionBtn = (label, tip, methodCall, cls = "") => {
-      const b = actions.createEl("button", { cls, text: label });
+    // Card 2: Quick Player Actions
+    const actionsCard = container.createDiv({ cls: "wv-yt-card" });
+    actionsCard.createDiv({ cls: "wv-yt-card-title", text: "Player & Obsidian Actions" });
+    const quickGrid = actionsCard.createDiv({ cls: "wv-yt-quick-grid" });
+    const addActionBtn = (parent, label, tip, methodCall, cls = "") => {
+      const b = parent.createEl("button", { cls, text: label });
       applyTooltip(b, tip);
       b.disabled = !isYt;
       b.addEventListener("click", async () => {
@@ -1864,21 +2508,44 @@ class YouTubeEnhancerModal extends BaseModal {
       });
     };
 
-    addActionBtn(st?.cinemaMode ? "Exit Cinema" : "Cinema Mode", "Dim surrounding YouTube UI", "toggleCinema()", st?.cinemaMode ? "mod-cta" : "");
-    addActionBtn(st?.pipActive ? "Exit PiP" : "Picture-in-Picture", "Pop video into PiP or floating mini-player", "togglePip()", st?.pipActive ? "mod-cta" : "");
-    addActionBtn(st?.loopVideo ? "Loop: ON" : "Loop Video", "Toggle full video repeat", "toggleLoop()", st?.loopVideo ? "mod-cta" : "");
-    addActionBtn("Set A", "Mark A-B loop start at current timestamp", "setLoopA()");
-    addActionBtn("Set B", "Mark A-B loop end at current timestamp", "setLoopB()");
-    addActionBtn("Clear A-B", "Clear A-B segment loop", "clearAbLoop()");
-    addActionBtn("Reverse Playlist", "Play playlist items in reverse order", "toggleReversePlaylist()", st?.reversePlaylist ? "mod-cta" : "");
-    addActionBtn("Screenshot", "Capture clean video frame", "captureScreenshot()");
-    addActionBtn("Insert Timestamp Note", "Insert [MM:SS] link into active Obsidian note", "insertTimestamp()", "mod-cta");
+    addActionBtn(quickGrid, st?.cinemaMode ? "Exit Cinema" : "Cinema Mode", "Dim surrounding YouTube UI", "toggleCinema()", st?.cinemaMode ? "mod-cta" : "");
+    addActionBtn(quickGrid, st?.pipActive ? "Exit PiP" : "Mini-Player / PiP", "Pop video into PiP or floating mini-player", "togglePip()", st?.pipActive ? "mod-cta" : "");
+    addActionBtn(quickGrid, st?.loopVideo ? "Loop: ON" : "Loop Video", "Toggle full video repeat", "toggleLoop()", st?.loopVideo ? "mod-cta" : "");
+    addActionBtn(quickGrid, st?.reversePlaylist ? "Reverse List: ON" : "Reverse Playlist", "Play playlist items in reverse order", "toggleReversePlaylist()", st?.reversePlaylist ? "mod-cta" : "");
+    addActionBtn(quickGrid, "Screenshot Frame", "Capture clean video frame", "captureScreenshot()");
+    addActionBtn(quickGrid, "Timestamp Note", "Insert [MM:SS] link into active Obsidian note", "insertTimestamp()", "mod-cta");
+
+    // Card 3: A-B Segment Loop
+    const abCard = container.createDiv({ cls: "wv-yt-card" });
+    abCard.createDiv({ cls: "wv-yt-card-title", text: "A-B Segment Loop" });
+    const abRow = abCard.createDiv({ cls: "wv-yt-ab-row" });
+    addActionBtn(abRow, st?.loopA != null ? `Set A (${formatSeconds(st.loopA)})` : "Set Point A", "Mark A-B loop start at current timestamp", "setLoopA()", st?.loopA != null ? "mod-cta" : "");
+    addActionBtn(abRow, st?.loopB != null ? `Set B (${formatSeconds(st.loopB)})` : "Set Point B", "Mark A-B loop end at current timestamp", "setLoopB()", st?.loopB != null ? "mod-cta" : "");
+    addActionBtn(abRow, "Clear A-B", "Clear A-B segment loop", "clearAbLoop()");
   }
 
   renderFiltersTab(container, st) {
     const activeFilters = { ...DEFAULT_FILTERS, ...(this.module.moduleSettings.filters || {}), ...(st?.filters || {}) };
 
-    const presetsRow = container.createDiv({ cls: "wv-yt-presets-row" });
+    const themeCard = container.createDiv({ cls: "wv-yt-card" });
+    themeCard.createDiv({ cls: "wv-yt-card-title", text: "YouTube Theme" });
+    new Setting(themeCard)
+      .setName("Theme Palette")
+      .setDesc("Apply an Enhancer for YouTube dark theme inside Web Viewer.")
+      .addDropdown((dd) =>
+        dd
+          .addOptions(YOUTUBE_THEMES)
+          .setValue(this.module.moduleSettings.youtubeTheme || "none")
+          .onChange(async (val) => {
+            this.module.moduleSettings.youtubeTheme = val;
+            this.module.saveModuleSettings();
+            await this.module.applyEnhancerToLeaf(this.leafView);
+          })
+      );
+
+    const filterCard = container.createDiv({ cls: "wv-yt-card" });
+    filterCard.createDiv({ cls: "wv-yt-card-title", text: "Video Filters" });
+    const presetsRow = filterCard.createDiv({ cls: "wv-yt-presets-row" });
     for (const [presetKey, presetVal] of Object.entries(FILTER_PRESETS)) {
       const btn = presetsRow.createEl("button", {
         cls: "wv-yt-chip-btn",
@@ -1895,7 +2562,7 @@ class YouTubeEnhancerModal extends BaseModal {
     }
 
     const addFilterSlider = (name, key, min, max, step, unit = "%") => {
-      new Setting(container)
+      new Setting(filterCard)
         .setName(`${name} (${activeFilters[key]}${unit})`)
         .addSlider((s) =>
           s
@@ -1919,7 +2586,7 @@ class YouTubeEnhancerModal extends BaseModal {
     addFilterSlider("Grayscale", "grayscale", 0, 100, 5);
     addFilterSlider("Invert", "invert", 0, 100, 10);
 
-    new Setting(container)
+    new Setting(filterCard)
       .setName("Mirror / Flip Horizontally")
       .setDesc("Flips the video horizontally (great for tutorials or dance/instrument practice).")
       .addToggle((t) =>
@@ -1934,8 +2601,10 @@ class YouTubeEnhancerModal extends BaseModal {
 
   renderDistractionsTab(container) {
     const s = this.module.moduleSettings;
+    const card = container.createDiv({ cls: "wv-yt-card" });
+    card.createDiv({ cls: "wv-yt-card-title", text: "Clutter & Distraction Removal" });
     const addToggle = (name, desc, key) => {
-      new Setting(container)
+      new Setting(card)
         .setName(name)
         .setDesc(desc)
         .addToggle((t) =>
@@ -1952,7 +2621,10 @@ class YouTubeEnhancerModal extends BaseModal {
     addToggle("Hide Comments", "Collapses the comments section below the video.", "hideComments");
     addToggle("Hide Related Videos (Up Next)", "Hides the right-hand recommendation sidebar for distraction-free focus.", "hideRelated");
     addToggle("Hide End Screens & Info Cards", "Removes clickable end-screen video overlays and teaser cards.", "hideEndScreens");
+    addToggle("Hide Merch, Donation & Info Panels", "Hides promotional merch shelves and clarify boxes.", "hideMerchAndInfo");
     addToggle("Hide Live Chat", "Hides the live chat frame on streams and premieres.", "hideLiveChat");
+    addToggle("Hide Top Navigation Header", "Hides the YouTube search/masthead bar for pure focus.", "hideHeader");
+    addToggle("Disable YouTube Ambient Mode", "Removes blurred background glow behind the player for better FPS.", "disableAmbientMode");
     addToggle("Disable YouTube Autoplay", "Automatically turns off Up Next autoplay.", "disableAutoplay");
   }
 }
@@ -1992,313 +2664,528 @@ class YouTubeEnhancerSettingTab extends BasePluginSettingTab {
     this._customName = val;
   }
 
-  display() {
-    const { containerEl } = this;
-    containerEl.empty();
+  getControlValue(key) {
+    const s = this.module?.moduleSettings || {};
+    if (typeof key === "string" && key.startsWith("filters.")) {
+      const subKey = key.slice("filters.".length);
+      return s.filters?.[subKey] ?? DEFAULT_FILTERS[subKey];
+    }
+    return s[key];
+  }
+
+  async setControlValue(key, val) {
+    const s = this.module?.moduleSettings;
+    if (!s) return;
+    if (typeof key === "string" && key.startsWith("filters.")) {
+      const subKey = key.slice("filters.".length);
+      s.filters = s.filters || { ...DEFAULT_FILTERS };
+      s.filters[subKey] = val;
+    } else {
+      s[key] = val;
+      if (key === "barPosition") {
+        s.showPlayerBar = val !== "hidden";
+      } else if (key === "screenshotFolder") {
+        s.screenshotFolder = String(val || "").trim() || DEFAULT_SETTINGS.screenshotFolder;
+      } else if (key === "syncConfigPath") {
+        s.syncConfigPath = String(val || "").trim() || DEFAULT_SETTINGS.syncConfigPath;
+      }
+    }
+
+    const noWebviewRefreshKeys = new Set([
+      "showHeaderBadge",
+      "syncConfigPath",
+      "autoSyncConfigFile",
+      "autoLoadConfigOnStartup",
+      "timestampTemplate",
+      "screenshotAction",
+      "screenshotFolder",
+      "insertScreenshotLink"
+    ]);
+    this.module.saveModuleSettings(key !== "syncConfigPath");
+    if (key === "showHeaderBadge") {
+      this.module.updateAllBadges();
+    } else if (!noWebviewRefreshKeys.has(key)) {
+      await this.module.refreshAllWebViews();
+    }
+  }
+
+  getSettingDefinitions() {
+    this.containerEl?.addClass?.("wv-yt-settings-tab");
     const s = this.module.moduleSettings;
 
-    containerEl.createEl("h1", { text: this.module.getModuleName() });
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text: "Enhancer for YouTube controls inside Obsidian Web Viewer: speed/volume wheel, audio booster, A-B loop, cinema mode, quality/codec control, filters, screenshots, and Obsidian timestamp links."
+    const toggleDef = (key, name, desc, aliases = []) => ({
+      name,
+      desc,
+      aliases: [key, ...aliases],
+      control: { type: "toggle", key }
     });
 
-    const addToggle = (parent, name, desc, key, refresh = true) => {
-      new Setting(parent)
-        .setName(name)
-        .setDesc(desc)
-        .addToggle((t) =>
-          t.setValue(!!s[key]).onChange(async (val) => {
-            s[key] = val;
-            this.module.saveModuleSettings();
-            if (refresh) await this.module.refreshAllWebViews();
-            else this.module.updateAllBadges();
-          })
+    const dropdownDef = (key, name, desc, options, aliases = []) => ({
+      name,
+      desc,
+      aliases: [key, ...aliases],
+      control: { type: "dropdown", key, options }
+    });
+
+    const textDef = (key, name, desc, placeholder = "", aliases = []) => ({
+      name,
+      desc,
+      aliases: [key, ...aliases],
+      control: { type: "text", key, placeholder }
+    });
+
+    const sliderDef = (key, name, desc, min, max, step, unit = "") => ({
+      name,
+      desc,
+      aliases: [key],
+      render: (setting) => {
+        const formatVal = (v) => (unit === "x" ? `${Number(v).toFixed(2).replace(/\.00$/, "")}x` : `${v}${unit}`);
+        setting.setName(`${name} (${formatVal(this.getControlValue(key))})`);
+        setting.addSlider((sl) =>
+          sl
+            .setLimits(min, max, step)
+            .setValue(Number(this.getControlValue(key) ?? min))
+            .setDynamicTooltip()
+            .onChange(async (val) => {
+              await this.setControlValue(key, val);
+              setting.setName(`${name} (${formatVal(val)})`);
+            })
         );
-    };
-
-    containerEl.createEl("h2", { text: "General & Interface" });
-    addToggle(containerEl, "Enable YouTube Enhancer", "Master switch for all YouTube enhancements in Web Viewer.", "enabled");
-    addToggle(containerEl, "Show Player Control Bar", "Injects the compact Enhancer toolbar directly below the YouTube video player.", "showPlayerBar");
-    addToggle(containerEl, "Compact Toolbar Mode", "Reduces padding and spacing on the in-page player toolbar.", "barCompact");
-    addToggle(containerEl, "Show Web Viewer Header Badge", "Displays speed or boost indicator on the Web Viewer tab action button.", "showHeaderBadge", false);
-
-    containerEl.createEl("h2", { text: "Playback, Audio & Codecs" });
-    new Setting(containerEl)
-      .setName("Default Playback Speed")
-      .setDesc("Initial playback speed applied to YouTube videos (0.25x to 4.00x).")
-      .addSlider((sl) =>
-        sl
-          .setLimits(0.25, 4.0, 0.05)
-          .setValue(s.defaultSpeed ?? 1.0)
-          .setDynamicTooltip()
-          .onChange(async (val) => {
-            s.defaultSpeed = val;
-            this.module.saveModuleSettings();
-            await this.module.refreshAllWebViews();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Speed Step Size")
-      .setDesc("Increment/decrement step for +/- buttons, Shift+Wheel, and commands.")
-      .addDropdown((dd) =>
-        dd
-          .addOptions({ "0.1": "0.10x", "0.25": "0.25x", "0.5": "0.50x" })
-          .setValue(String(s.speedStep ?? 0.25))
-          .onChange(async (val) => {
-            s.speedStep = parseFloat(val) || 0.25;
-            this.module.saveModuleSettings();
-            await this.module.refreshAllWebViews();
-          })
-      );
-
-    addToggle(containerEl, "Remember Speed Across Videos", "Keep your adjusted speed while navigating between videos in a session.", "rememberSpeedPerSession");
-
-    new Setting(containerEl)
-      .setName("Maximum Volume Boost (%)")
-      .setDesc("Upper limit for Web Audio volume amplification (up to 600%).")
-      .addSlider((sl) =>
-        sl
-          .setLimits(100, 600, 50)
-          .setValue(s.maxBoostPercent ?? 600)
-          .setDynamicTooltip()
-          .onChange(async (val) => {
-            s.maxBoostPercent = val;
-            this.module.saveModuleSettings();
-            await this.module.refreshAllWebViews();
-          })
-      );
-
-    addToggle(containerEl, "Enable Audio Normalizer (Dynamics Compressor)", "Smooths loud peaks and quiet dialogue via a Web Audio DynamicsCompressor.", "audioNormalizer");
-
-    new Setting(containerEl)
-      .setName("Preferred Video Quality")
-      .setDesc("Automatically selects the closest available resolution when a video loads.")
-      .addDropdown((dd) =>
-        dd
-          .addOptions(QUALITY_LABELS)
-          .setValue(s.preferredQuality || "hd1080")
-          .onChange(async (val) => {
-            s.preferredQuality = val;
-            this.module.saveModuleSettings();
-            await this.module.refreshAllWebViews();
-          })
-      );
-
-    addToggle(containerEl, "Block AV1 Codec (Prefer H.264 / VP9)", "Disables AV1 streams to reduce CPU load on devices without AV1 hardware decode.", "blockAv1");
-    addToggle(containerEl, "Block VP9 Codec (Force H.264 / AVC)", "Forces lightweight H.264 MP4 streams when paired with Block AV1.", "blockVp9");
-    addToggle(containerEl, "Disable YouTube Autoplay", "Automatically turns off Up Next autoplay on watch pages.", "disableAutoplay");
-
-    containerEl.createEl("h2", { text: "Mouse Wheel & Keyboard Shortcuts" });
-    addToggle(containerEl, "Mouse Wheel Volume Control", "Scroll mouse wheel over the video player to adjust volume.", "wheelVolume");
-    addToggle(containerEl, "Allow Wheel to Enter Volume Boost", "Continue scrolling up past 100% volume to boost audio gain.", "wheelAllowBoost");
-    addToggle(containerEl, "Shift + Mouse Wheel Speed Control", "Hold Shift and scroll over the video player to adjust playback speed.", "wheelSpeed");
-    addToggle(containerEl, "In-Page Keyboard Shortcuts", "Enable [ / ] (speed), \\ (reset), C (cinema), Shift+L (loop), Shift+A/B/X (A-B loop), Shift+P (PiP), Alt+S (screenshot), Alt+N (note).", "keyboardShortcuts");
-
-    containerEl.createEl("h2", { text: "Visuals, Mini-Player & Distraction Hiding" });
-    new Setting(containerEl)
-      .setName("Cinema Mode Backdrop Opacity")
-      .setDesc("Darkness level around the player when Cinema Mode is active.")
-      .addSlider((sl) =>
-        sl
-          .setLimits(0.3, 0.98, 0.05)
-          .setValue(s.cinemaOpacity ?? 0.85)
-          .setDynamicTooltip()
-          .onChange(async (val) => {
-            s.cinemaOpacity = val;
-            this.module.saveModuleSettings();
-            await this.module.refreshAllWebViews();
-          })
-      );
-
-    addToggle(containerEl, "Auto Floating Mini-Player on Scroll", "Pins the video player to the bottom-right corner when scrolling down to read comments.", "scrollMiniPlayer");
-    addToggle(containerEl, "Redirect Shorts to Standard Watch Player", "Converts /shorts/ URLs into full /watch?v= player pages.", "redirectShortsToWatch");
-    addToggle(containerEl, "Hide YouTube Shorts", "Hides Shorts shelves and sidebar items.", "hideShorts");
-    addToggle(containerEl, "Hide Comments", "Hides the comments section.", "hideComments");
-    addToggle(containerEl, "Hide Related Videos Sidebar", "Hides the Up Next recommendations panel.", "hideRelated");
-    addToggle(containerEl, "Hide End Screens & Cards", "Hides end-of-video cards and interactive info teasers.", "hideEndScreens");
-    addToggle(containerEl, "Hide Merch, Donation & Info Panels", "Hides promotional merch shelves and clarify boxes.", "hideMerchAndInfo");
-    addToggle(containerEl, "Hide Live Chat", "Hides live chat panels on streams.", "hideLiveChat");
-    addToggle(containerEl, "Auto-Click Skip Ad Button", "Automatically clicks YouTube's Skip Ad button if an ad appears.", "autoSkipAds");
-
-    containerEl.createEl("h2", { text: "Obsidian Note & Screenshot Integration" });
-    new Setting(containerEl)
-      .setName("Timestamp Link Template")
-      .setDesc("Variables: {{time}}, {{seconds}}, {{url}}, {{baseUrl}}, {{title}}, {{channel}}.")
-      .addTextArea((ta) => {
-        ta.inputEl.addClass("wv-yt-setting-textarea");
-        ta.setValue(s.timestampTemplate || DEFAULT_SETTINGS.timestampTemplate);
-        ta.inputEl.addEventListener("blur", () => {
-          s.timestampTemplate = ta.getValue() || DEFAULT_SETTINGS.timestampTemplate;
-          this.module.saveModuleSettings();
-        });
-      });
-
-    new Setting(containerEl)
-      .setName("Screenshot Capture Action")
-      .setDesc("Choose whether captured video frames copy to clipboard, save into the vault, or both.")
-      .addDropdown((dd) =>
-        dd
-          .addOptions({
-            "clipboard-and-save": "Copy to Clipboard & Save PNG to Vault",
-            clipboard: "Copy to Clipboard Only",
-            save: "Save PNG to Vault Only"
-          })
-          .setValue(s.screenshotAction || "clipboard-and-save")
-          .onChange((val) => {
-            s.screenshotAction = val;
-            this.module.saveModuleSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("Vault Screenshot Folder")
-      .setDesc("Vault path where captured video frame PNGs are saved.")
-      .addText((txt) => {
-        txt.setPlaceholder("Attachments/YouTube Screenshots");
-        txt.setValue(s.screenshotFolder || DEFAULT_SETTINGS.screenshotFolder);
-        txt.inputEl.addEventListener("blur", () => {
-          s.screenshotFolder = txt.getValue().trim() || DEFAULT_SETTINGS.screenshotFolder;
-          this.module.saveModuleSettings();
-        });
-      });
-
-    addToggle(containerEl, "Insert Screenshot Embed into Active Note", "Automatically embeds ![[screenshot.png]] into your active/last Markdown note after saving.", "insertScreenshotLink", false);
-
-    containerEl.createEl("h2", { text: "Backup & Restore (Import / Export Config JSON)" });
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text: "Export, import, or sync your Web Viewer YouTube Enhancer configuration JSON across devices (saved outside .obsidian so Sync Engine syncs it across vaults)."
-    });
-
-    new Setting(containerEl)
-      .setName("Vault Config Sync JSON Path")
-      .setDesc("Vault-relative path for syncing your settings JSON file across devices.")
-      .addText((txt) => {
-        txt.setPlaceholder(DEFAULT_SETTINGS.syncConfigPath);
-        txt.setValue(s.syncConfigPath || DEFAULT_SETTINGS.syncConfigPath);
-        txt.inputEl.addEventListener("blur", () => {
-          s.syncConfigPath = txt.getValue().trim() || DEFAULT_SETTINGS.syncConfigPath;
-          this.module.saveModuleSettings(false);
-        });
-      });
-
-    addToggle(
-      containerEl,
-      "Auto-Save Config JSON on Change",
-      "Automatically updates the Vault Config Sync JSON file whenever you change settings.",
-      "autoSyncConfigFile",
-      false
-    );
-    addToggle(
-      containerEl,
-      "Auto-Load Config JSON on Startup",
-      "Loads settings from the Vault Config Sync JSON file when Obsidian starts (if the file exists).",
-      "autoLoadConfigOnStartup",
-      false
-    );
-
-    let jsonArea = null;
-    const refreshJsonPreview = () => {
-      if (jsonArea) jsonArea.setValue(this.module.exportSettingsJson());
-    };
-
-    new Setting(containerEl)
-      .setName("Sync Vault Config JSON File")
-      .setDesc("Manually push current settings to or restore settings from the Vault Config Sync JSON file.")
-      .addButton((btn) =>
-        btn
-          .setButtonText("Save to Vault JSON")
-          .setCta()
-          .onClick(async () => {
-            await this.module.saveConfigToVaultFile(true);
-          })
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText("Load from Vault JSON")
-          .onClick(async () => {
-            const res = await this.module.loadConfigFromVaultFile(true);
-            if (res?.ok) this.display();
-          })
-      );
-
-    const fileInput = containerEl.createEl("input", {
-      cls: "wv-yt-hidden-file-input",
-      attr: { type: "file", accept: ".json,application/json" }
-    });
-    fileInput.addEventListener("change", async () => {
-      const file = fileInput.files?.[0];
-      fileInput.value = "";
-      if (!file) return;
-      try {
-        const text = await file.text();
-        const res = await this.module.importSettingsJson(text, { notify: true, syncFile: true });
-        if (res.ok) this.display();
-      } catch (err) {
-        showNotice(`${this.module.getModuleName()}: Failed to read file: ${err.message}`);
       }
     });
 
-    new Setting(containerEl)
-      .setName("Export / Import Backup File (.json)")
-      .setDesc("Download a portable .json backup, copy JSON to clipboard, or import a .json config file.")
-      .addButton((btn) =>
-        btn.setButtonText("Download .json").onClick(() => {
-          this.module.downloadSettingsJson();
-        })
-      )
-      .addButton((btn) =>
-        btn.setButtonText("Copy JSON").onClick(async () => {
-          try {
-            await navigator.clipboard.writeText(this.module.exportSettingsJson());
-            showNotice(`${this.module.getModuleName()}: Config JSON copied to clipboard.`);
-          } catch (_) {
-            showNotice(`${this.module.getModuleName()}: Could not access clipboard.`);
+    const page = (name, desc, items, displayValue) => ({
+      type: "page",
+      name,
+      desc,
+      ...(typeof displayValue === "function" ? { displayValue } : {}),
+      items
+    });
+
+    const group = (heading, items) => ({
+      type: "group",
+      ...(heading ? { heading } : {}),
+      items
+    });
+
+    const rerenderSelf = () => {
+      if (typeof this.update === "function") {
+        this.update();
+      } else {
+        this.display();
+      }
+    };
+
+    const barPlacementMap = {
+      player: "Inside Player Controls (Original)",
+      below: "Below Player",
+      hidden: "Hidden"
+    };
+
+    const controlsPage = page(
+      "Controls & Toolbar",
+      "Control bar placement, compact spacing, and visible toolbar buttons.",
+      [
+        group("Player Control Bar", [
+          dropdownDef(
+            "barPosition",
+            "Control Bar Placement",
+            "Choose where the Enhancer player toolbar appears on watch pages.",
+            {
+              player: "Inside Player Controls (Original Default)",
+              below: "Below Player",
+              hidden: "Hidden"
+            },
+            ["toolbar", "placement"]
+          ),
+          toggleDef("barAutoCollapse", "Collapse Player Bar Until Hover", "Shows only the gear icon inside YouTube controls until hovered."),
+          toggleDef("barCompact", "Compact Toolbar Mode", "Reduces padding and spacing on the player toolbar.")
+        ]),
+        group("Visible Toolbar Buttons", [
+          toggleDef("barShowSpeed", "Playback Speed Controls (- / 1.0x / +)", "Show speed step and reset buttons on the bar."),
+          toggleDef("barShowLoop", "Loop & A-B Segment Controls", "Show Loop, A, B, and Clear buttons on the bar."),
+          toggleDef("barShowCinema", "Cinema Mode Button", "Show Cinema Mode toggle on the bar."),
+          toggleDef("barShowPip", "Picture-in-Picture / Mini-Player Button", "Show PiP toggle on the bar."),
+          toggleDef("barShowFilters", "Video Filter Preset Button", "Show quick Video Filter preset button on the bar."),
+          toggleDef("barShowScreenshot", "Screenshot Button", "Show frame capture button on the bar."),
+          toggleDef("barShowReversePlaylist", "Reverse Playlist Button", "Show Reverse Playlist toggle on the bar."),
+          toggleDef("barShowNote", "Obsidian Timestamp Note Button", "Show 1-click Timestamp Note insertion button on the bar.")
+        ])
+      ],
+      () => barPlacementMap[s.barPosition || "below"] || "Below Player"
+    );
+
+    const playbackPage = page(
+      "Playback & Quality",
+      "Default speed, starting volume, codecs, and preferred video quality.",
+      [
+        group("Playback Speed", [
+          toggleDef("autoApplySpeed", "Auto Apply Default Speed", "Automatically apply your default playback speed when videos load."),
+          sliderDef("defaultSpeed", "Default Playback Speed", "Initial playback speed applied to YouTube videos (0.25x to 4.00x).", 0.25, 4.0, 0.05, "x"),
+          dropdownDef("speedStep", "Speed Step Size", "Increment/decrement step for +/- buttons, Shift+Wheel, and commands.", {
+            "0.1": "0.10x",
+            "0.25": "0.25x",
+            "0.5": "0.50x"
+          }),
+          toggleDef("rememberSpeedPerSession", "Remember Speed Across Videos", "Keep your adjusted speed while navigating between videos in a session.")
+        ]),
+        group("Starting Volume", [
+          toggleDef("autoVolumeEnabled", "Auto Apply Default Volume", "Automatically set starting video volume when a video loads."),
+          sliderDef("defaultVolumePercent", "Default Starting Volume", "Initial video volume applied when Auto Apply Default Volume is enabled.", 0, 100, 5, "%")
+        ]),
+        group("Video Quality & Codecs", [
+          dropdownDef("preferredQuality", "Preferred Video Quality", "Automatically selects the closest available HD/4K resolution when a video loads.", QUALITY_LABELS),
+          toggleDef("blockAv1", "Block AV1 Codec (Prefer H.264 / VP9)", "Disables AV1 streams to reduce CPU load on devices without AV1 hardware decode."),
+          toggleDef("blockVp9", "Block VP9 Codec (Force H.264 / AVC)", "Forces lightweight H.264 MP4 streams when paired with Block AV1.")
+        ])
+      ],
+      () => `${Number(s.defaultSpeed ?? 1.0).toFixed(2).replace(/\.00$/, "")}x · ${QUALITY_LABELS[s.preferredQuality || "hd1080"] || s.preferredQuality || "Auto"}`
+    );
+
+    const automationPage = page(
+      "Automation",
+      "Auto cinema mode, theater mode, loop, pause, and scroll mini-player.",
+      [
+        group("Watch Page Layout", [
+          toggleDef("autoCinemaMode", "Auto Cinema Mode", "Automatically dim everything around the player when a YouTube watch page loads."),
+          toggleDef("autoTheaterMode", "Auto Theater Mode", "Automatically switch the player to wide Theater Mode on watch pages."),
+          toggleDef("scrollMiniPlayer", "Auto Floating Mini-Player on Scroll", "Pins the video player to the bottom-right corner when scrolling down."),
+          toggleDef("redirectShortsToWatch", "Redirect Shorts to Standard Player", "Converts /shorts/ URLs into full /watch?v= player pages.")
+        ]),
+        group("Playback & Idle Prompts", [
+          toggleDef("autoLoop", "Auto Loop Videos", "Automatically enable Loop on every video loaded."),
+          toggleDef("autoPauseOnLoad", "Auto Pause on Video Load", "Automatically pause videos on initial page load until you press Play."),
+          toggleDef("pauseOtherTabs", "Pause Other YouTube Tabs", "Automatically pause playback in other YouTube Web Viewer tabs when a video starts playing."),
+          toggleDef("disableAutoplay", "Disable YouTube Autoplay", "Automatically turns off Up Next autoplay on watch pages."),
+          toggleDef("skipContinueWatching", "Skip \"Continue Watching?\" Dialog", "Automatically dismisses idle pause confirmation prompts."),
+          toggleDef("autoExpandDescription", "Auto Expand Video Description", "Automatically expands descriptions and chapters on watch pages."),
+          toggleDef("autoSkipAds", "Auto-Click Skip Ad Button", "Automatically clicks YouTube's Skip Ad button if an ad appears.")
+        ])
+      ],
+      () => {
+        const activeCount = [
+          "autoCinemaMode",
+          "autoTheaterMode",
+          "autoLoop",
+          "autoPauseOnLoad",
+          "pauseOtherTabs",
+          "scrollMiniPlayer",
+          "redirectShortsToWatch",
+          "disableAutoplay",
+          "skipContinueWatching",
+          "autoExpandDescription",
+          "autoSkipAds"
+        ].filter((k) => !!s[k]).length;
+        return `${activeCount} active`;
+      }
+    );
+
+    const appearancePage = page(
+      "Appearance & Themes",
+      "YouTube dark themes, cinema backdrop opacity, video filters, and custom CSS.",
+      [
+        group("Themes & Custom CSS", [
+          dropdownDef("youtubeTheme", "YouTube Dark Theme", "Choose a curated Enhancer for YouTube color palette for Web Viewer.", YOUTUBE_THEMES),
+          sliderDef("cinemaOpacity", "Cinema Mode Backdrop Opacity", "Darkness level around the player when Cinema Mode is active.", 0.3, 0.98, 0.05),
+          {
+            name: "Custom CSS for YouTube",
+            desc: "Optional CSS rules injected cleanly into YouTube Web Viewer pages.",
+            aliases: ["customYoutubeCss", "css", "theme"],
+            render: (setting) => {
+              setting.addTextArea((ta) => {
+                ta.inputEl.addClass("wv-yt-setting-textarea");
+                ta.setPlaceholder("/* Example: #related { opacity: 0.7; } */");
+                ta.setValue(s.customYoutubeCss || "");
+                ta.inputEl.addEventListener("blur", async () => {
+                  s.customYoutubeCss = ta.getValue();
+                  this.module.saveModuleSettings();
+                  await this.module.refreshAllWebViews();
+                });
+              });
+            }
           }
-        })
-      )
-      .addButton((btn) =>
-        btn.setButtonText("Import .json File").onClick(() => {
-          fileInput.click();
-        })
-      );
+        ]),
+        group("Filter Presets", [
+          {
+            name: "Quick Filter Preset",
+            desc: "Apply one-click color and lighting presets across YouTube videos.",
+            render: (setting) => {
+              const row = setting.controlEl.createDiv({ cls: "wv-yt-presets-row" });
+              for (const [presetKey, presetVal] of Object.entries(FILTER_PRESETS)) {
+                const btn = row.createEl("button", {
+                  cls: "wv-yt-chip-btn",
+                  text: presetKey.charAt(0).toUpperCase() + presetKey.slice(1)
+                });
+                applyTooltip(btn, `Apply ${presetKey} filter preset`);
+                btn.addEventListener("click", async () => {
+                  s.filters = { ...presetVal };
+                  this.module.saveModuleSettings();
+                  await this.module.refreshAllWebViews();
+                  rerenderSelf();
+                });
+              }
+            }
+          }
+        ]),
+        group("Video Filter Adjustments", [
+          sliderDef("filters.brightness", "Brightness", "Adjust video brightness percentage.", 30, 200, 5, "%"),
+          sliderDef("filters.contrast", "Contrast", "Adjust video contrast percentage.", 30, 200, 5, "%"),
+          sliderDef("filters.saturate", "Saturation", "Adjust video color saturation.", 0, 250, 5, "%"),
+          sliderDef("filters.hueRotate", "Hue Rotate", "Shift video hue angle in degrees.", 0, 360, 5, "deg"),
+          sliderDef("filters.sepia", "Sepia", "Apply warm sepia tone percentage.", 0, 100, 5, "%"),
+          sliderDef("filters.grayscale", "Grayscale", "Desaturate video toward monochrome.", 0, 100, 5, "%"),
+          sliderDef("filters.invert", "Invert Colors", "Invert video colors percentage.", 0, 100, 10, "%"),
+          toggleDef("filters.flipH", "Mirror / Flip Horizontally", "Flips the video horizontally (great for tutorials or instrument practice).")
+        ])
+      ],
+      () => YOUTUBE_THEMES[s.youtubeTheme || "none"] || "YouTube Default"
+    );
 
-    new Setting(containerEl)
-      .setName("Raw Config JSON")
-      .setDesc("Inspect, copy, or paste a config JSON payload below, then click Apply Imported JSON.")
-      .addTextArea((ta) => {
-        jsonArea = ta;
-        ta.inputEl.addClass("wv-yt-backup-textarea");
-        ta.setValue(this.module.exportSettingsJson());
-      });
+    const distractionsPage = page(
+      "Distraction Removal",
+      "Hide Shorts, comments, recommendations, end screens, live chat, and header.",
+      [
+        group("Player Overlays & Frame Rate", [
+          toggleDef("disableAmbientMode", "Disable YouTube Ambient Mode", "Hides blurred background glow behind the player to improve frame rate and sharpness."),
+          toggleDef("hideEndScreens", "Hide End Screens & Cards", "Removes clickable end-of-video recommendations and info cards."),
+          toggleDef("hideHeader", "Hide Top Navigation Header", "Hides the YouTube search bar and masthead for focus mode.")
+        ]),
+        group("Feeds & Sidebars", [
+          toggleDef("hideShorts", "Hide YouTube Shorts", "Hides Shorts shelves, search Shorts, and Shorts navigation items."),
+          toggleDef("hideRelated", "Hide Related Videos Sidebar", "Hides the Up Next recommendation sidebar."),
+          toggleDef("hideComments", "Hide Comments", "Hides the comments section below videos."),
+          toggleDef("hideLiveChat", "Hide Live Chat", "Hides live chat frames on streams and premieres."),
+          toggleDef("hideMerchAndInfo", "Hide Merch & Info Panels", "Hides promotional merch shelves and clarify panels.")
+        ])
+      ],
+      () => {
+        const hiddenCount = [
+          "disableAmbientMode",
+          "hideEndScreens",
+          "hideHeader",
+          "hideShorts",
+          "hideRelated",
+          "hideComments",
+          "hideLiveChat",
+          "hideMerchAndInfo"
+        ].filter((k) => !!s[k]).length;
+        return `${hiddenCount} enabled`;
+      }
+    );
 
-    new Setting(containerEl)
-      .addButton((btn) =>
-        btn.setButtonText("Refresh JSON Preview").onClick(() => {
-          refreshJsonPreview();
-        })
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText("Apply Imported JSON")
-          .setCta()
-          .onClick(async () => {
-            if (!jsonArea) return;
-            const res = await this.module.importSettingsJson(jsonArea.getValue(), { notify: true, syncFile: true });
-            if (res.ok) this.display();
-          })
-      )
-      .addButton((btn) =>
-        btn
-          .setButtonText("Reset Defaults")
-          .setWarning()
-          .onClick(async () => {
-            await this.module.resetToDefaultSettings(true);
-            this.display();
-          })
-      );
+    const shortcutsObsidianPage = page(
+      "Shortcuts & Obsidian",
+      "Native YouTube keys, mouse wheel gestures, timestamp templates, and screenshots.",
+      [
+        group("Mouse Wheel & Keyboard", [
+          toggleDef("wheelVolume", "Mouse Wheel Volume Control", "Scroll mouse wheel over the video player to adjust volume (0%–100%)."),
+          toggleDef("wheelSpeed", "Shift + Mouse Wheel Speed Control", "Hold Shift and scroll over the video player to adjust playback speed."),
+          toggleDef(
+            "ensureNativeShortcuts",
+            "Ensure YouTube Native Shortcuts Work",
+            "Prevents toolbar clicks from stealing focus and routes Space/Arrows/J/K/L/C/F/M/0-9/Shift+N/Shift+P straight to YouTube."
+          ),
+          toggleDef(
+            "keyboardShortcuts",
+            "In-Page Enhancer Shortcuts",
+            "Enable [ / ] (speed), \\ (reset), Alt+C (cinema), Shift+L (loop), Shift+A/B/X (A-B loop), Alt+P (PiP), Alt+S (screenshot), Alt+N (note)."
+          )
+        ]),
+        group("Obsidian Note & Screenshots", [
+          {
+            name: "Timestamp Link Template",
+            desc: "Variables: {{time}}, {{seconds}}, {{url}}, {{baseUrl}}, {{title}}, {{channel}}.",
+            aliases: ["timestampTemplate", "note"],
+            render: (setting) => {
+              setting.addTextArea((ta) => {
+                ta.inputEl.addClass("wv-yt-setting-textarea");
+                ta.setValue(s.timestampTemplate || DEFAULT_SETTINGS.timestampTemplate);
+                ta.inputEl.addEventListener("blur", () => {
+                  s.timestampTemplate = ta.getValue() || DEFAULT_SETTINGS.timestampTemplate;
+                  this.module.saveModuleSettings();
+                });
+              });
+            }
+          },
+          dropdownDef("screenshotAction", "Screenshot Capture Action", "Choose whether captured video frames copy to clipboard, save into the vault, or both.", {
+            "clipboard-and-save": "Copy to Clipboard & Save PNG to Vault",
+            clipboard: "Copy to Clipboard Only",
+            save: "Save PNG to Vault Only"
+          }),
+          textDef("screenshotFolder", "Vault Screenshot Folder", "Vault path where captured video frame PNGs are saved.", DEFAULT_SETTINGS.screenshotFolder),
+          toggleDef("insertScreenshotLink", "Insert Screenshot Embed into Active Note", "Automatically embeds ![[screenshot.png]] into your active or last Markdown note.")
+        ])
+      ]
+    );
+
+    const backupPage = page(
+      "Backup & Sync",
+      "Sync settings JSON across devices, import/export config files, and reset defaults.",
+      [
+        group("Vault Config Sync JSON", [
+          textDef("syncConfigPath", "Vault Config Sync JSON Path", "Saved outside .obsidian so Sync Engine syncs your config JSON across devices.", DEFAULT_SETTINGS.syncConfigPath),
+          toggleDef("autoSyncConfigFile", "Auto-Save Config JSON on Change", "Automatically updates the Vault Config Sync JSON file whenever you change settings."),
+          toggleDef("autoLoadConfigOnStartup", "Auto-Load Config JSON on Startup", "Loads settings from the Vault Config Sync JSON file when Obsidian starts (if present)."),
+          {
+            name: "Sync Vault Config JSON File",
+            desc: "Manually push current settings to or restore settings from the Vault Config Sync JSON file.",
+            render: (setting) => {
+              setting
+                .addButton((btn) =>
+                  btn
+                    .setButtonText("Save to Vault JSON")
+                    .setCta()
+                    .onClick(async () => {
+                      await this.module.saveConfigToVaultFile(true);
+                    })
+                )
+                .addButton((btn) =>
+                  btn.setButtonText("Load from Vault JSON").onClick(async () => {
+                    const res = await this.module.loadConfigFromVaultFile(true);
+                    if (res?.ok) rerenderSelf();
+                  })
+                );
+            }
+          }
+        ]),
+        group("Import / Export Backup (.json)", [
+          {
+            name: "Portable JSON File",
+            desc: "Download a .json backup, copy JSON to clipboard, or import a .json config file.",
+            render: (setting) => {
+              const fileInput = setting.settingEl.createEl("input", {
+                cls: "wv-yt-hidden-file-input",
+                attr: { type: "file", accept: ".json,application/json" }
+              });
+              fileInput.addEventListener("change", async () => {
+                const file = fileInput.files?.[0];
+                fileInput.value = "";
+                if (!file) return;
+                try {
+                  const text = await file.text();
+                  const res = await this.module.importSettingsJson(text, { notify: true, syncFile: true });
+                  if (res.ok) rerenderSelf();
+                } catch (err) {
+                  showNotice(`${this.module.getModuleName()}: Failed to read file: ${err.message}`);
+                }
+              });
+
+              setting
+                .addButton((btn) => btn.setButtonText("Download .json").onClick(() => this.module.downloadSettingsJson()))
+                .addButton((btn) =>
+                  btn.setButtonText("Copy JSON").onClick(async () => {
+                    try {
+                      await navigator.clipboard.writeText(this.module.exportSettingsJson());
+                      showNotice(`${this.module.getModuleName()}: Config JSON copied to clipboard.`);
+                    } catch (_) {
+                      showNotice(`${this.module.getModuleName()}: Could not access clipboard.`);
+                    }
+                  })
+                )
+                .addButton((btn) => btn.setButtonText("Import .json File").onClick(() => fileInput.click()));
+            }
+          },
+          {
+            name: "Raw Config JSON",
+            desc: "Inspect, copy, or paste a config JSON payload, then click Apply Imported JSON.",
+            render: (setting) => {
+              let jsonArea = null;
+              setting.addTextArea((ta) => {
+                jsonArea = ta;
+                ta.inputEl.addClass("wv-yt-backup-textarea");
+                ta.setValue(this.module.exportSettingsJson());
+              });
+              setting
+                .addButton((btn) =>
+                  btn.setButtonText("Refresh").onClick(() => {
+                    if (jsonArea) jsonArea.setValue(this.module.exportSettingsJson());
+                  })
+                )
+                .addButton((btn) =>
+                  btn
+                    .setButtonText("Apply Imported JSON")
+                    .setCta()
+                    .onClick(async () => {
+                      if (!jsonArea) return;
+                      const res = await this.module.importSettingsJson(jsonArea.getValue(), { notify: true, syncFile: true });
+                      if (res.ok) rerenderSelf();
+                    })
+                );
+            }
+          }
+        ]),
+        group("Danger Zone", [
+          {
+            name: "Reset Settings to Defaults",
+            desc: "Restore all YouTube Enhancer settings to factory defaults.",
+            render: (setting) => {
+              setting.addButton((btn) =>
+                btn
+                  .setButtonText("Reset Defaults")
+                  .setWarning()
+                  .onClick(async () => {
+                    await this.module.resetToDefaultSettings(true);
+                    rerenderSelf();
+                  })
+              );
+            }
+          }
+        ])
+      ],
+      () => (s.autoSyncConfigFile ? "Auto-sync" : "Manual")
+    );
+
+    return [
+      group("General", [
+        toggleDef("enabled", "Enable YouTube Enhancer", "Master switch for all YouTube enhancements inside Obsidian Web Viewer.", ["master", "enable"]),
+        toggleDef("showHeaderBadge", "Show Web Viewer Header Badge", "Displays active speed or A-B loop indicator on the Web Viewer tab action icon.")
+      ]),
+      controlsPage,
+      playbackPage,
+      automationPage,
+      appearancePage,
+      distractionsPage,
+      shortcutsObsidianPage,
+      backupPage,
+      group(undefined, [
+        {
+          name: "Open Player Controls Modal",
+          desc: "Open quick playback controls for the active YouTube Web Viewer tab.",
+          action: () => {
+            const view = this.module.getActiveWebViewerView();
+            if (view && isYouTubeUrl(this.module.getWebviewUrl(view))) {
+              this.app?.setting?.close?.();
+              new YouTubeEnhancerModal(this.app, this.module, view).open();
+            } else {
+              showNotice(`${this.module.getModuleName()}: Open a YouTube tab in Web Viewer first.`);
+            }
+          }
+        },
+        {
+          name: "Module Version",
+          desc: `v${MODULE_VERSION} · Enhancer for YouTube™ for Obsidian Web Viewer`,
+          render: () => {}
+        }
+      ])
+    ];
+  }
+
+  display() {
+    if (typeof super.loadSettingItems === "function" && typeof super.getSettingDefinitions === "function") {
+      this.loadSettingItems();
+      super.display();
+      return;
+    }
+
+    // Fallback for older Obsidian APIs without getSettingDefinitions()
+    const { containerEl } = this;
+    containerEl.empty();
+    const s = this.module.moduleSettings;
+    new Setting(containerEl).setName("Enable YouTube Enhancer").addToggle((t) =>
+      t.setValue(!!s.enabled).onChange(async (val) => {
+        await this.setControlValue("enabled", val);
+      })
+    );
   }
 }
 
@@ -2310,10 +3197,137 @@ class WebViewerYouTubeEnhancerModule {
     this.viewBindings = new WeakMap();
     this.webviewCssKeys = new WeakMap();
     this.tabStates = new WeakMap();
+    this.injectedDocs = new WeakSet();
+    this.hookedWindows = new WeakSet();
     this.trackedViews = new Set();
     this.registeredCommands = [];
     this.lastMarkdownLeaf = null;
+    this.lastYouTubeView = null;
+    this.lastPlayingView = null;
     this.moduleSettings = cloneDefaultSettings();
+  }
+
+  resolveWebview(view) {
+    if (!view) return null;
+    if (view.webview) return view.webview;
+    const container = view.containerEl || view.contentEl;
+    if (container && typeof container.querySelector === "function") {
+      return container.querySelector("webview");
+    }
+    return null;
+  }
+
+  ensureCssInDocument(doc) {
+    if (!doc || this.injectedDocs.has(doc)) return;
+    const win = doc.defaultView;
+    if (!win || typeof win.CSSStyleSheet !== "function" || !Array.isArray(doc.adoptedStyleSheets)) return;
+    try {
+      const sheet = new win.CSSStyleSheet();
+      sheet.replaceSync(MODULE_CSS);
+      doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+      this.injectedDocs.add(doc);
+      this.cleanups.push(() => {
+        try {
+          if (Array.isArray(doc.adoptedStyleSheets)) {
+            doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+          }
+        } catch (_) {}
+      });
+    } catch (_) {}
+  }
+
+  isYouTubeNativeKeyEvent(e) {
+    if (!e || e.ctrlKey || e.metaKey || e.altKey) return false;
+    const k = e.key || "";
+    const low = k.toLowerCase();
+    if (e.shiftKey) {
+      return low === "n" || low === "p" || k === "<" || k === ">" || k === "," || k === "." || k === "?" || k === "+";
+    }
+    if (k === " " || k === "ArrowLeft" || k === "ArrowRight" || k === "ArrowUp" || k === "ArrowDown" || k === "Home" || k === "End") {
+      return true;
+    }
+    if (k.length === 1 && k >= "0" && k <= "9") return true;
+    return ["k", "j", "l", "m", "f", "t", "c", "i", ",", ".", "-", "=", "+"].includes(low);
+  }
+
+  attachWindowKeyOverride(win) {
+    if (!win || this.hookedWindows.has(win) || typeof win.addEventListener !== "function") return;
+    this.hookedWindows.add(win);
+
+    const onKeyDown = (e) => {
+      if (!this.moduleSettings.enabled || this.moduleSettings.ensureNativeShortcuts === false) return;
+      if (!this.isYouTubeNativeKeyEvent(e)) return;
+
+      const app = this.ctx.app;
+      const activeView = app?.workspace?.activeLeaf?.view;
+      if (!activeView) return;
+      const viewDoc = activeView.containerEl?.ownerDocument;
+      if (viewDoc && win.document && viewDoc !== win.document) return;
+      if (!(activeView.getViewType?.() === "webviewer" || this.resolveWebview(activeView))) return;
+      if (!isYouTubeUrl(this.getWebviewUrl(activeView))) return;
+
+      const target = e.target;
+      const activeEl = win.document?.activeElement;
+      const isEditable = (el) =>
+        el &&
+        (el.tagName === "INPUT" ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "SELECT" ||
+          el.isContentEditable ||
+          !!el.closest?.(".cm-editor, .modal-container, .menu, .suggestion-container, .prompt"));
+      if (isEditable(target) || isEditable(activeEl)) return;
+
+      const wv = this.resolveWebview(activeView);
+      if (!wv) return;
+
+      if (target === wv || activeEl === wv) {
+        // Let <webview> handle the native key directly without Obsidian global/plugin hotkeys swallowing it
+        e.stopPropagation();
+        return;
+      }
+
+      // Focus landed on Web Viewer leaf wrapper/header: route native key straight into YouTube
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        wv.focus?.();
+      } catch (_) {}
+
+      if (typeof wv.sendInputEvent === "function") {
+        const keyMap = {
+          " ": "Space",
+          ArrowLeft: "Left",
+          ArrowRight: "Right",
+          ArrowUp: "Up",
+          ArrowDown: "Down"
+        };
+        const keyCode = keyMap[e.key] || (e.key.length === 1 ? e.key.toUpperCase() : e.key);
+        const modifiers = e.shiftKey ? ["shift"] : [];
+        try {
+          wv.sendInputEvent({ type: "keyDown", keyCode, modifiers });
+          if (e.key.length === 1) {
+            wv.sendInputEvent({ type: "char", keyCode: e.key, modifiers });
+          }
+          wv.sendInputEvent({ type: "keyUp", keyCode, modifiers });
+          return;
+        } catch (_) {}
+      }
+
+      if (typeof wv.executeJavaScript === "function") {
+        try {
+          void wv.executeJavaScript(
+            `window.__obsYtEnhancerApi?.handleNativeKey(${JSON.stringify(e.key)}, ${Boolean(e.shiftKey)})`
+          );
+        } catch (_) {}
+      }
+    };
+
+    win.addEventListener("keydown", onKeyDown, true);
+    this.cleanups.push(() => {
+      try {
+        win.removeEventListener("keydown", onKeyDown, true);
+      } catch (_) {}
+    });
   }
 
   getModuleId() {
@@ -2331,9 +3345,13 @@ class WebViewerYouTubeEnhancerModule {
     return meta?.name || DEFAULT_MODULE_NAME;
   }
 
+  loadSettings(saved) {
+    Object.assign(this.moduleSettings, mergeSettings(saved));
+  }
+
   saveModuleSettings(allowFileSync = true) {
     try {
-      this.moduleSettings = mergeSettings(this.moduleSettings);
+      Object.assign(this.moduleSettings, mergeSettings(this.moduleSettings));
       if (this.ctx.saveSettings) this.ctx.saveSettings();
       if (allowFileSync && this.moduleSettings.autoSyncConfigFile && this.moduleSettings.syncConfigPath) {
         void this.saveConfigToVaultFile(false);
@@ -2376,7 +3394,7 @@ class WebViewerYouTubeEnhancerModule {
   async importSettingsJson(rawJson, { notify = true, syncFile = true } = {}) {
     try {
       const parsed = typeof rawJson === "string" ? JSON.parse(rawJson) : rawJson;
-      this.moduleSettings = normalizeImportedSettings(parsed);
+      Object.assign(this.moduleSettings, normalizeImportedSettings(parsed));
       this.saveModuleSettings(syncFile);
       await this.refreshAllWebViews();
       this.updateAllBadges();
@@ -2438,7 +3456,7 @@ class WebViewerYouTubeEnhancerModule {
   }
 
   async resetToDefaultSettings(notify = true) {
-    this.moduleSettings = cloneDefaultSettings();
+    Object.assign(this.moduleSettings, cloneDefaultSettings());
     this.saveModuleSettings(true);
     await this.refreshAllWebViews();
     this.updateAllBadges();
@@ -2455,31 +3473,43 @@ class WebViewerYouTubeEnhancerModule {
 
   getWebviewUrl(view) {
     if (!view) return "";
+    const webview = this.resolveWebview(view);
     try {
-      if (typeof view.webview?.getURL === "function") {
-        const u = view.webview.getURL();
+      if (typeof webview?.getURL === "function") {
+        const u = webview.getURL();
         if (u) return u;
       }
     } catch (_) {}
-    return view.url || view.webview?.getAttribute?.("src") || "";
+    return view.url || webview?.getAttribute?.("src") || "";
   }
 
   getActiveWebViewerView() {
     const activeLeaf = this.ctx.app?.workspace?.activeLeaf;
     const v = activeLeaf?.view;
-    if (v && (v.getViewType?.() === "webviewer" || v.webview)) return v;
+    if (v && (v.getViewType?.() === "webviewer" || this.resolveWebview(v))) {
+      return v;
+    }
+    if (this.lastYouTubeView && this.trackedViews.has(this.lastYouTubeView) && isYouTubeUrl(this.getWebviewUrl(this.lastYouTubeView))) {
+      return this.lastYouTubeView;
+    }
+    for (const view of this.trackedViews) {
+      if (isYouTubeUrl(this.getWebviewUrl(view))) return view;
+    }
     return null;
   }
 
   start = async () => {
     const { app, registerCss, addCommand } = this.ctx;
-    this.moduleSettings = mergeSettings(this.moduleSettings);
+    Object.assign(this.moduleSettings, mergeSettings(this.moduleSettings));
     if (this.moduleSettings.autoLoadConfigOnStartup && this.moduleSettings.syncConfigPath) {
       await this.loadConfigFromVaultFile(false);
     }
 
     if (registerCss) {
       this.cleanups.push(registerCss(MODULE_CSS));
+    }
+    if (typeof window !== "undefined") {
+      this.attachWindowKeyOverride(window);
     }
 
     // Settings tab registration
@@ -2633,26 +3663,67 @@ class WebViewerYouTubeEnhancerModule {
       });
     }
 
-    // Track Web Viewer leaves + last active Markdown leaf
+    // Track Web Viewer leaves across main & moved popout windows + last active Markdown leaf
     if (app?.workspace) {
+      const timerScope = typeof window !== "undefined" ? window : globalThis;
+      const pendingTimers = new Set();
+      const scheduleRescan = (delayMs) => {
+        const tid = timerScope.setTimeout(() => {
+          pendingTimers.delete(tid);
+          this.scanAllLeaves();
+        }, delayMs);
+        pendingTimers.add(tid);
+      };
+      this.cleanups.push(() => {
+        for (const tid of pendingTimers) timerScope.clearTimeout(tid);
+        pendingTimers.clear();
+      });
+
       const onWorkspaceChange = () => {
         const active = app.workspace.activeLeaf;
         if (active?.view?.getViewType?.() === "markdown") {
           this.lastMarkdownLeaf = active;
+        } else if (active?.view && (active.view.getViewType?.() === "webviewer" || this.resolveWebview(active.view))) {
+          if (isYouTubeUrl(this.getWebviewUrl(active.view))) {
+            this.lastYouTubeView = active.view;
+            const activeDoc = active.view.containerEl?.ownerDocument;
+            const focusedEl = activeDoc?.activeElement;
+            const typingInAddressBar =
+              focusedEl && (focusedEl.tagName === "INPUT" || focusedEl.tagName === "TEXTAREA" || focusedEl.isContentEditable);
+            if (!typingInAddressBar && this.moduleSettings.ensureNativeShortcuts !== false) {
+              try {
+                this.resolveWebview(active.view)?.focus?.();
+              } catch (_) {}
+            }
+          }
         }
         this.scanAllLeaves();
       };
+      const onWindowOpen = (_wsWin, win) => {
+        if (win?.document) {
+          this.ensureCssInDocument(win.document);
+        }
+        if (win) {
+          this.attachWindowKeyOverride(win);
+        }
+        this.scanAllLeaves();
+        scheduleRescan(150);
+        scheduleRescan(500);
+      };
+
       const layoutRef = app.workspace.on("layout-change", onWorkspaceChange);
       const activeRef = app.workspace.on("active-leaf-change", onWorkspaceChange);
+      const winOpenRef = app.workspace.on("window-open", onWindowOpen);
       this.cleanups.push(() => app.workspace.offref(layoutRef));
       this.cleanups.push(() => app.workspace.offref(activeRef));
+      this.cleanups.push(() => app.workspace.offref(winOpenRef));
       onWorkspaceChange();
     }
 
-    // Lightweight active-tab state & pending action polling
+    // Lightweight state sync & self-healing across all Web Viewer tabs (main + popout windows)
     const timerScope = typeof window !== "undefined" ? window : globalThis;
     const pollTimer = timerScope.setInterval(() => {
-      void this.pollActiveWebViewer();
+      void this.pollAllWebViewers();
     }, 900);
     this.cleanups.push(() => timerScope.clearInterval(pollTimer));
   };
@@ -2677,7 +3748,7 @@ class WebViewerYouTubeEnhancerModule {
     if (!workspace) return;
     workspace.iterateAllLeaves((leaf) => {
       const view = leaf?.view;
-      if (view && (view.getViewType?.() === "webviewer" || view.webview)) {
+      if (view && (view.getViewType?.() === "webviewer" || this.resolveWebview(view))) {
         this.attachToView(view);
       }
     });
@@ -2685,8 +3756,17 @@ class WebViewerYouTubeEnhancerModule {
 
   attachToView(view) {
     if (!view) return;
+    const webview = this.resolveWebview(view);
+    const viewDoc = view.containerEl?.ownerDocument || null;
+    if (viewDoc) {
+      this.ensureCssInDocument(viewDoc);
+      if (viewDoc.defaultView) {
+        this.attachWindowKeyOverride(viewDoc.defaultView);
+      }
+    }
+
     const existing = this.viewBindings.get(view);
-    if (existing && existing.webview === view.webview) return;
+    if (existing && existing.webview === webview && existing.doc === viewDoc) return;
     if (existing) this.detachFromView(view);
 
     this.trackedViews.add(view);
@@ -2705,7 +3785,6 @@ class WebViewerYouTubeEnhancerModule {
       viewCleanups.push(() => actionBtn?.remove());
     }
 
-    const webview = view.webview;
     if (webview) {
       const onApply = () => {
         void this.applyEnhancerToLeaf(view);
@@ -2716,6 +3795,7 @@ class WebViewerYouTubeEnhancerModule {
         }
       };
 
+      webview.addEventListener("did-attach", onApply);
       webview.addEventListener("dom-ready", onApply);
       webview.addEventListener("did-navigate", onApply);
       webview.addEventListener("did-finish-load", onApply);
@@ -2723,6 +3803,7 @@ class WebViewerYouTubeEnhancerModule {
       webview.addEventListener("console-message", onConsole);
 
       viewCleanups.push(() => {
+        webview.removeEventListener("did-attach", onApply);
         webview.removeEventListener("dom-ready", onApply);
         webview.removeEventListener("did-navigate", onApply);
         webview.removeEventListener("did-finish-load", onApply);
@@ -2733,6 +3814,7 @@ class WebViewerYouTubeEnhancerModule {
 
     this.viewBindings.set(view, {
       webview,
+      doc: viewDoc,
       actionBtn,
       badgeEl,
       cleanups: viewCleanups
@@ -2768,7 +3850,7 @@ class WebViewerYouTubeEnhancerModule {
   }
 
   async applyEnhancerToLeaf(view) {
-    const webview = view?.webview;
+    const webview = this.resolveWebview(view);
     if (!webview) return;
 
     const url = this.getWebviewUrl(view);
@@ -2814,7 +3896,7 @@ class WebViewerYouTubeEnhancerModule {
   }
 
   async invokeGuestMethod(view, callExpr) {
-    const webview = view?.webview;
+    const webview = this.resolveWebview(view);
     if (!webview || typeof webview.executeJavaScript !== "function") return null;
     try {
       const res = await webview.executeJavaScript(`window.__obsYtEnhancerApi?.${callExpr}`);
@@ -2830,7 +3912,7 @@ class WebViewerYouTubeEnhancerModule {
   }
 
   async syncFromWebview(view) {
-    const webview = view?.webview;
+    const webview = this.resolveWebview(view);
     if (!webview || typeof webview.executeJavaScript !== "function") return null;
     if (!isYouTubeUrl(this.getWebviewUrl(view))) return null;
 
@@ -2840,7 +3922,22 @@ class WebViewerYouTubeEnhancerModule {
       );
       if (!state) return null;
       this.tabStates.set(webview, state);
+      this.lastYouTubeView = view;
       this.updateViewBadge(view);
+
+      if (state.playing && this.moduleSettings.pauseOtherTabs && this.lastPlayingView !== view) {
+        this.lastPlayingView = view;
+        for (const otherView of this.trackedViews) {
+          if (otherView !== view && isYouTubeUrl(this.getWebviewUrl(otherView))) {
+            const otherWv = this.resolveWebview(otherView);
+            try {
+              void otherWv?.executeJavaScript?.("window.__obsYtEnhancerApi?.pause()");
+            } catch (_) {}
+          }
+        }
+      } else if (!state.playing && this.lastPlayingView === view) {
+        this.lastPlayingView = null;
+      }
 
       if (Array.isArray(state.actions) && state.actions.length > 0) {
         for (const act of state.actions) {
@@ -2938,7 +4035,7 @@ class WebViewerYouTubeEnhancerModule {
   }
 
   async handleCaptureScreenshot(view, payload) {
-    const webview = view?.webview;
+    const webview = this.resolveWebview(view);
     const actionMode = this.moduleSettings.screenshotAction || "clipboard-and-save";
     let pngBuffer = null;
     let nativeImg = null;
@@ -3023,10 +4120,28 @@ class WebViewerYouTubeEnhancerModule {
     }
   }
 
-  async pollActiveWebViewer() {
-    const view = this.getActiveWebViewerView();
-    if (view) {
-      await this.syncFromWebview(view);
+  async pollAllWebViewers() {
+    this.scanAllLeaves();
+    for (const view of Array.from(this.trackedViews)) {
+      if (view.containerEl && view.containerEl.isConnected === false) {
+        this.detachFromView(view);
+        this.trackedViews.delete(view);
+        continue;
+      }
+      const webview = this.resolveWebview(view);
+      const binding = this.viewBindings.get(view);
+      const viewDoc = view.containerEl?.ownerDocument || null;
+      if (binding && (binding.webview !== webview || binding.doc !== viewDoc)) {
+        this.attachToView(view);
+      }
+      if (!webview || !this.moduleSettings.enabled || !isYouTubeUrl(this.getWebviewUrl(view))) {
+        continue;
+      }
+      const st = await this.syncFromWebview(view);
+      // Self-heal if <webview> reloaded/reattached during move to popout window
+      if (!st) {
+        await this.applyEnhancerToLeaf(view);
+      }
     }
   }
 
@@ -3041,9 +4156,7 @@ class WebViewerYouTubeEnhancerModule {
 
     let badgeText = "";
     if (isYt && this.moduleSettings.showHeaderBadge !== false && st) {
-      if (st.boostPercent > 100) {
-        badgeText = `${st.boostPercent}%`;
-      } else if (st.loopAbActive) {
+      if (st.loopAbActive) {
         badgeText = "A-B";
       } else if (Math.abs((st.speed || 1) - 1) > 0.01) {
         badgeText = `${Number(st.speed).toFixed(2).replace(/\.00$/, "")}x`;
@@ -3054,9 +4167,10 @@ class WebViewerYouTubeEnhancerModule {
     binding.badgeEl.toggleClass("is-hidden", !badgeText);
 
     if (isYt && st) {
+      const qTxt = st.qualityLabel ? ` · ${st.qualityLabel}` : "";
       applyTooltip(
         binding.actionBtn,
-        `${this.getModuleName()}: ${Number(st.speed || 1).toFixed(2).replace(/\.00$/, "")}x · Boost ${st.boostPercent || 100}%`
+        `${this.getModuleName()}: ${Number(st.speed || 1).toFixed(2).replace(/\.00$/, "")}x${qTxt}`
       );
     } else {
       applyTooltip(binding.actionBtn, this.getModuleName());

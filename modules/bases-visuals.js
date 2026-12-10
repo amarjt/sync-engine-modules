@@ -2,7 +2,7 @@
 name: Bases Visuals & Pagination
 icon: layout-grid
 description: Enhances Obsidian Bases with community Bases Visuals integration, universal View Tabs for standalone & embedded bases, right-tools collapse toggle, and interactive record pagination.
-version: 1.2.2
+version: 1.2.3
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -1656,10 +1656,12 @@ class BasesVisualsHost {
     });
     viewsBtn.dispatchEvent(evt);
 
-    // Reposition menu directly anchored to anchorEl
+    // Reposition menu directly anchored to anchorEl (supports popout windows)
+    const menuDoc = (anchorEl || toolbar)?.ownerDocument || document;
+    const menuWin = menuDoc.defaultView || window;
     if (anchorEl) {
       const positionMenu = () => {
-        const menu = document.body.querySelector(
+        const menu = menuDoc.body.querySelector(
           ".menu.bases-toolbar-views-menu, .bases-toolbar-menu.bases-toolbar-views-menu, .bases-toolbar-menu.view-config-menu"
         );
         if (menu && anchorEl.isConnected) {
@@ -1668,8 +1670,8 @@ class BasesVisualsHost {
           menu.style.top = `${rect.bottom + 4}px`;
           const menuWidth = menu.offsetWidth || 320;
           let left = rect.left;
-          if (left + menuWidth > window.innerWidth - 10) {
-            left = window.innerWidth - menuWidth - 10;
+          if (left + menuWidth > menuWin.innerWidth - 10) {
+            left = menuWin.innerWidth - menuWidth - 10;
           }
           menu.style.left = `${Math.max(10, left)}px`;
         }
@@ -1684,7 +1686,7 @@ class BasesVisualsHost {
     let menuPollCount = 0;
     const menuPoll = setInterval(() => {
       menuPollCount++;
-      const menu = document.body.querySelector(
+      const menu = menuDoc.body.querySelector(
         ".menu.bases-toolbar-views-menu, .bases-toolbar-menu.bases-toolbar-views-menu, .bases-toolbar-menu.view-config-menu"
       );
       if (!menu && menuPollCount > 2) {
@@ -2174,16 +2176,30 @@ class BasesViewConfigObserver {
         }
       }
     });
-    // Menus and popovers are direct children of document.body: subtree:false eliminates deep tree traversals
-    this.observer.observe(document.body, { childList: true, subtree: false });
+    this.observedDocs = new Set();
+    if (typeof document !== "undefined") {
+      this.observeDocument(document);
+    }
+  }
+
+  observeDocument(doc) {
+    if (!doc?.body || this.observedDocs.has(doc)) return;
+    this.observedDocs.add(doc);
+    // Menus and popovers are direct children of doc.body: subtree:false eliminates deep tree traversals
+    try {
+      this.observer.observe(doc.body, { childList: true, subtree: false });
+    } catch (_) {}
     this.scanForMenus();
   }
 
   scanForMenus() {
-    const menus = document.body.querySelectorAll(".bases-toolbar-menu-form.view-config-menu");
-    for (const menu of Array.from(menus)) {
-      if (menu.querySelector(".bases-visuals-config-container")) continue;
-      this.injectConfigSection(menu);
+    for (const doc of this.observedDocs) {
+      if (!doc?.body) continue;
+      const menus = doc.body.querySelectorAll(".bases-toolbar-menu-form.view-config-menu");
+      for (const menu of Array.from(menus)) {
+        if (menu.querySelector(".bases-visuals-config-container")) continue;
+        this.injectConfigSection(menu);
+      }
     }
   }
 
@@ -2335,7 +2351,10 @@ class BasesViewConfigObserver {
 
   destroy() {
     this.observer.disconnect();
-    document.body.querySelectorAll(".bases-visuals-config-container").forEach(el => el.remove());
+    for (const doc of this.observedDocs) {
+      doc?.body?.querySelectorAll(".bases-visuals-config-container").forEach(el => el.remove());
+    }
+    this.observedDocs.clear();
   }
 }
 // -------------------------------------------------------------------------
@@ -2631,7 +2650,14 @@ class BasesVisualsModule {
     }
 
 
-    // 2. Inject Module CSS
+    // 2. Inject Module CSS (main window + popout windows)
+    this.trackedDocs = new Set();
+    this.injectedDocSet = new WeakSet();
+    this.hookedPopoutDocs = new WeakSet();
+    if (typeof document !== "undefined") {
+      this.trackedDocs.add(document);
+    }
+
     if (registerCss) {
       this.cleanups.push(registerCss(MODULE_CSS));
     } else {
@@ -2660,26 +2686,7 @@ class BasesVisualsModule {
     // 4. Hook Embed Registry for Transcluded Bases
     this.hookEmbedRegistry();
 
-    // 5. Hook Workspace Events (Debounced via requestAnimationFrame)
-    if (app?.workspace) {
-      const syncReq = () => this.requestSyncControllers();
-      app.workspace.onLayoutReady(() => syncReq());
-
-      const e1 = app.workspace.on("active-leaf-change", () => syncReq());
-      const e2 = app.workspace.on("layout-change", () => syncReq());
-      this.cleanups.push(() => {
-        app.workspace.offref?.(e1);
-        app.workspace.offref?.(e2);
-      });
-
-      syncReq();
-    }
-
-    // 6. Initialize Configure View Form Observer
-    this.configObserver = new BasesViewConfigObserver(this);
-    this.cleanups.push(() => this.configObserver?.destroy());
-
-    // 7. Tab Panels & Embeds DOM Watcher
+    // 5. Tab Panels & Embeds DOM Watchers + Popout Window Support
     const handleTabPanelInteraction = (e) => {
       const tabEl = e.target?.closest?.(".tab-panel-container .tab, [class*='tab-panel'] .tab");
       if (tabEl) {
@@ -2696,10 +2703,7 @@ class BasesVisualsModule {
         }, 60);
       }
     };
-    document.addEventListener("click", handleTabPanelInteraction, true);
-    this.cleanups.push(() => document.removeEventListener("click", handleTabPanelInteraction, true));
-
-    const tabMutationObserver = new MutationObserver((mutations) => {
+    const handleMutations = (mutations) => {
       let needsRefresh = false;
       for (let i = 0; i < mutations.length; i++) {
         const m = mutations[i];
@@ -2721,13 +2725,88 @@ class BasesVisualsModule {
         if (this._tabRefreshTimer) clearTimeout(this._tabRefreshTimer);
         this._tabRefreshTimer = setTimeout(() => {
           this._tabRefreshTimer = null;
-          if (document.body.querySelector(".menu, .bases-toolbar-menu-form.view-config-menu")) {
-            return;
+          for (const d of this.trackedDocs) {
+            if (d?.body?.querySelector?.(".menu, .bases-toolbar-menu-form.view-config-menu")) {
+              return;
+            }
           }
           this.requestSyncControllers();
         }, 80);
       }
-    });
+    };
+
+    const attachDocumentSupport = (doc) => {
+      if (!doc) return;
+      this.trackedDocs.add(doc);
+      if (!this.injectedDocSet.has(doc) && doc !== (typeof document !== "undefined" ? document : null)) {
+        const win = doc.defaultView;
+        if (win && typeof win.CSSStyleSheet === "function" && Array.isArray(doc.adoptedStyleSheets)) {
+          try {
+            const sheet = new win.CSSStyleSheet();
+            sheet.replaceSync(MODULE_CSS);
+            doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+            this.injectedDocSet.add(doc);
+            this.cleanups.push(() => {
+              try {
+                doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+              } catch (_) {}
+            });
+          } catch (_) {}
+        }
+      }
+      if (!this.hookedPopoutDocs.has(doc)) {
+        this.hookedPopoutDocs.add(doc);
+        this.configObserver?.observeDocument?.(doc);
+        doc.addEventListener("click", handleTabPanelInteraction, true);
+        this.cleanups.push(() => doc.removeEventListener("click", handleTabPanelInteraction, true));
+        if (doc !== (typeof document !== "undefined" ? document : null) && doc.body) {
+          try {
+            const popObs = new MutationObserver(handleMutations);
+            popObs.observe(doc.body, { childList: true, subtree: true });
+            this.cleanups.push(() => popObs.disconnect());
+          } catch (_) {}
+        }
+      }
+    };
+
+    if (app?.workspace) {
+      const syncReq = () => {
+        app.workspace.iterateAllLeaves((leaf) => {
+          const d = leaf?.view?.containerEl?.ownerDocument;
+          if (d) attachDocumentSupport(d);
+        });
+        this.requestSyncControllers();
+      };
+      app.workspace.onLayoutReady(() => syncReq());
+
+      const e1 = app.workspace.on("active-leaf-change", () => syncReq());
+      const e2 = app.workspace.on("layout-change", () => syncReq());
+      const e3 = app.workspace.on("window-open", (_wsWin, win) => {
+        if (win?.document) attachDocumentSupport(win.document);
+        syncReq();
+        setTimeout(syncReq, 150);
+      });
+      this.cleanups.push(() => {
+        app.workspace.offref?.(e1);
+        app.workspace.offref?.(e2);
+        app.workspace.offref?.(e3);
+      });
+
+      syncReq();
+    }
+
+    // 6. Initialize Configure View Form Observer (attach all already-tracked docs too)
+    this.configObserver = new BasesViewConfigObserver(this);
+    for (const d of this.trackedDocs) {
+      this.configObserver.observeDocument(d);
+    }
+    this.cleanups.push(() => this.configObserver?.destroy());
+
+    if (typeof document !== "undefined") {
+      attachDocumentSupport(document);
+    }
+
+    const tabMutationObserver = new MutationObserver(handleMutations);
 
     try {
       const targetEl = this.ctx.app?.workspace?.containerEl || document.body;
@@ -2738,7 +2817,7 @@ class BasesVisualsModule {
       this.cleanups.push(() => tabMutationObserver.disconnect());
     } catch (_) {}
 
-    console.log(`[BasesVisuals] Module v1.2.2 started successfully.`);
+    console.log(`[BasesVisuals] Module v1.2.3 started successfully.`);
   };
 
   hookEmbedRegistry() {
@@ -2821,8 +2900,14 @@ class BasesVisualsModule {
         }, 0);
       }
 
-      // 3. Scan Plugin Component Trees ONLY if there are unattached embeds in the DOM
-      const embedsInDom = document.querySelectorAll(".bases-embed, [data-type='base']");
+      // 3. Scan Plugin Component Trees ONLY if there are unattached embeds across any tracked window DOM
+      const embedsInDom = [];
+      const docsToScan = this.trackedDocs?.size ? this.trackedDocs : [document];
+      for (const d of docsToScan) {
+        if (!d?.querySelectorAll) continue;
+        const found = d.querySelectorAll(".bases-embed, [data-type='base']");
+        for (let i = 0; i < found.length; i++) embedsInDom.push(found[i]);
+      }
       let hasUnattachedEmbed = false;
       for (let i = 0; i < embedsInDom.length; i++) {
         const el = embedsInDom[i];

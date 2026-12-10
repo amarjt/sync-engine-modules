@@ -2,7 +2,7 @@
 name: Workflow & Plugin Manager
 icon: layout-grid
 description: Control Obsidian plugins and Sync Engine modules by workflow profiles, sync layouts with workspaces, optimize boot times, and convert plugins to modules.
-version: 1.2.3
+version: 1.2.4
 readme: https://github.com/amarjt/sync-engine-modules
 */
 
@@ -4205,7 +4205,7 @@ class WorkflowManagerModule {
       }
     }
 
-    // Register complete BPM CSS styling
+    // Register complete BPM CSS styling (main window + popout windows)
     if (this.ctx.registerCss) {
       try {
         const cleanupCss = this.ctx.registerCss(BPM_CSS);
@@ -4213,6 +4213,39 @@ class WorkflowManagerModule {
       } catch (err) {
         console.warn("[WorkflowManager] Could not register BPM CSS:", err);
       }
+    }
+    if (this.ctx.app?.workspace) {
+      const styledDocs = new WeakSet();
+      const ensurePopoutCss = (doc) => {
+        if (!doc || doc === (typeof document !== "undefined" ? document : null) || styledDocs.has(doc)) return;
+        const win = doc.defaultView;
+        if (!win || typeof win.CSSStyleSheet !== "function" || !Array.isArray(doc.adoptedStyleSheets)) return;
+        try {
+          const sheet = new win.CSSStyleSheet();
+          sheet.replaceSync(BPM_CSS);
+          doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, sheet];
+          styledDocs.add(doc);
+          this.cleanups.push(() => {
+            try {
+              doc.adoptedStyleSheets = doc.adoptedStyleSheets.filter((s) => s !== sheet);
+            } catch (_) {}
+          });
+        } catch (_) {}
+      };
+      const syncPopouts = () => {
+        this.ctx.app.workspace.iterateAllLeaves((leaf) => {
+          const d = leaf?.view?.containerEl?.ownerDocument;
+          if (d) ensurePopoutCss(d);
+        });
+      };
+      const winRef = this.ctx.app.workspace.on("window-open", (_wsWin, win) => {
+        if (win?.document) ensurePopoutCss(win.document);
+        syncPopouts();
+      });
+      const layoutRef = this.ctx.app.workspace.on("layout-change", syncPopouts);
+      this.cleanups.push(() => this.ctx.app.workspace.offref?.(winRef));
+      this.cleanups.push(() => this.ctx.app.workspace.offref?.(layoutRef));
+      syncPopouts();
     }
 
     // Register view type with Obsidian's viewRegistry

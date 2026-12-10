@@ -3,90 +3,90 @@
     {
       "id": "bases-visuals",
       "name": "Bases Visuals & Pagination",
-      "version": "1.2.2",
+      "version": "1.2.3",
       "description": "Enhances Obsidian Bases with community Bases Visuals integration, universal View Tabs for standalone & embedded bases, right-tools collapse toggle, and interactive record pagination.",
       "icon": "layout-grid",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/bases-visuals.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "222aa4b308c7e317571ebab4d76d00b09ef26f78e749f4b166063983e1fa2a70",
+      "integrity": "0b9bb694a982b9de668e26a5edf1fe448d212cb7e12f04770319186d845c8c9b",
       "readme": "https://github.com/amarjt/sync-engine-modules"
     },
     {
       "id": "canvas-bases",
       "name": "Canvas Bases",
-      "version": "0.1.13",
+      "version": "0.1.14",
       "description": "Canvas-style layouts and JSON Canvas materialization for Bases with Kanban TaskNotes cards, Hand/Pan tools, zone drag-out return, and Pomodoro slot rebalancing.",
       "icon": "layout-dashboard",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/canvas-bases.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "f12ff8f229cc42b2ca2c0bec8bd92243a843bd6cbc7db86ee7e169f0ac071a56",
+      "integrity": "2dbf1cd529857ae806c30bb436d9160953adde9b86d680d56fe791fa2a943886",
       "readme": "https://github.com/amarjt/sync-engine-modules"
     },
     {
       "id": "drive-attachments",
       "name": "Drive Attachments",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Auto-upload pasted and dropped attachments to Google Drive with inline previews and durable URLs.",
       "icon": "paperclip",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/drive-attachments.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "71f6081297db170be38225ecb469d21bf15341d65f28965a7b0ccb138b7e94ce",
+      "integrity": "6bef347694ebbe8bcf03fe021efc9a32a4759884402258b6f3f0287dc7fd3bf9",
       "readme": "https://sync.consensia.cc/"
     },
     {
       "id": "tabsdown",
       "name": "Tabsdown (Patched)",
-      "version": "1.6.3",
+      "version": "1.6.4",
       "description": "Accessible tabbed blocks for Markdown with keystroke isolation, scoped observers, zero layout thrashing, Tab-Panels visual styling, and Command Palette insertion commands.",
       "icon": "panel-top",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/tabsdown.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "c76267edd8efea4225454f9b49c7e301589f7db2f8b802effcd8e6c1cd28ff5e"
+      "integrity": "513fd7af7073ded30450a52f46736066643d0e07ec49b16f72b35ef9a42d2d52"
     },
     {
       "id": "tasks-bases",
       "name": "Tasks Bases",
-      "version": "1.0.49",
+      "version": "1.0.50",
       "description": "Native Obsidian Bases view for inline checklist tasks with per-note progress, Bases Properties, Grouping, Sorting, Filter integration, Markdown rendering, inline editing, recurring tasks, and bulk actions with zero limits.",
       "icon": "list-checks",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/tasks-bases.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "4f2e222a39b9a577c389ff8c862fa2d00ad47fc008796a0603c9c0b6454ac0e1",
+      "integrity": "a7bc31f55bef80d2545b190f4bfc9bc267f750e6af6671e02b97f0394106af17",
       "readme": "https://github.com/amarjt/sync-engine-modules"
     },
     {
       "id": "webviewer-adblock",
       "name": "Web Viewer AdBlock",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "description": "Full-featured AdBlock engine for Obsidian Web Viewer with EasyList/AdGuard filter lists, cosmetic element hiding, YouTube & video ad blocking, popup/anti-adblock defense, per-site allowlisting, and visual ad zapper.",
       "icon": "shield-check",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/webviewer-adblock.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "5222ab96ebeb1ecaa631c12432591ab50593441bbe2c2fc38957dedc480d8908",
+      "integrity": "4c11b912ec66cbf2f8a1230eeca73983c77f6f3b9e7db789e0f44e490ff50646",
       "readme": "https://github.com/amarjt/sync-engine-modules"
     },
     {
       "id": "webviewer-youtube-enhancer",
       "name": "Web Viewer YouTube Enhancer",
-      "version": "1.0.1",
-      "description": "Enhancer for YouTube inside Obsidian Web Viewer with speed/volume wheel controls, 600% volume booster, A-B & full loop, cinema mode, auto-quality, codec preferences, mini-player/PiP, video filters, screenshot capture, distraction hiding, and timestamped Obsidian note linking.",
+      "version": "1.1.0",
+      "description": "Enhancer for YouTube inside Obsidian Web Viewer with speed/volume wheel controls, A-B & full loop, cinema mode, auto-quality, codec preferences, mini-player/PiP, video filters, screenshot capture, distraction hiding, and timestamped Obsidian note linking.",
       "icon": "play-circle",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/webviewer-youtube-enhancer.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "7ea9cd630eb2271ef47b27c5c1a1ec30ebd6f72be207ee4bc5f799c2001bbc3d",
+      "integrity": "701b4e86f9096eeea47c31ae4687c6dccb94ea6998735e82e2f02d1ae36829d8",
       "readme": "https://github.com/amarjt/sync-engine-modules"
     },
     {
       "id": "workflow-manager",
       "name": "Workflow & Plugin Manager",
-      "version": "1.2.3",
+      "version": "1.2.4",
       "description": "Control Obsidian plugins and Sync Engine modules by workflow profiles, sync layouts with workspaces, optimize boot times, and convert plugins to modules.",
       "icon": "layout-grid",
       "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/workflow-manager.js",
       "minPluginVersion": "3.3.0",
-      "integrity": "4e5164838224d010197768fbfb6bda1e90bae1da003b79b091d4758965a7a4ab",
+      "integrity": "ab655e302f825f73afcf434fa017e485011837f3e1b1dee3b69388242487cc00",
       "readme": "https://github.com/amarjt/sync-engine-modules"
     }
   ],
-  "signature": "mDW8UdvqyMQ2Lt32zbc0FN1JSRsCrFvRwG56dkB9H42cvTxP+Ta7RTtQv5HhwLFOsm9+1v5rQl/tkPxR3cbSsw=="
+  "signature": "Ip7QPmL4neQj8ilCp6NBSgVpkGjzqcxN9az4T+e6z/GzonHZRZCCxmr4fnWwzRLADMNjFyVFBifgIuQ5HuYBRQ=="
 }
