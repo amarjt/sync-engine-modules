@@ -3,7 +3,7 @@ id: webviewer-youtube-enhancer
 name: Web Viewer YouTube Enhancer
 icon: play-circle
 description: Enhancer for YouTube inside Obsidian Web Viewer with speed/volume wheel controls, A-B & full loop, cinema mode, auto-quality, codec preferences, mini-player/PiP, video filters, screenshot capture, distraction hiding, and timestamped Obsidian note linking.
-version: 1.1.0
+version: 1.2.0
 readme: https://github.com/amarjt/sync-engine-modules
 minPluginVersion: 3.3.0
 */
@@ -21,7 +21,7 @@ const BasePluginSettingTab = PluginSettingTab || class {};
 
 const MODULE_ID = "webviewer-youtube-enhancer";
 const DEFAULT_MODULE_NAME = "Web Viewer YouTube Enhancer";
-const MODULE_VERSION = "1.1.0";
+const MODULE_VERSION = "1.2.0";
 
 const DEFAULT_FILTERS = {
   brightness: 100,
@@ -163,21 +163,20 @@ function setYouTubeIconSvg(containerEl) {
   svg.setAttribute("viewBox", "0 0 24 24");
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-width", "1.9");
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("class", "svg-icon wv-yt-svg");
 
-  const frame = document.createElementNS(ns, "rect");
-  frame.setAttribute("x", "2");
-  frame.setAttribute("y", "4");
-  frame.setAttribute("width", "20");
-  frame.setAttribute("height", "16");
-  frame.setAttribute("rx", "5");
-  svg.appendChild(frame);
+  const outer = document.createElementNS(ns, "path");
+  outer.setAttribute(
+    "d",
+    "M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17"
+  );
+  svg.appendChild(outer);
 
   const play = document.createElementNS(ns, "polygon");
-  play.setAttribute("points", "10 8.5 16 12 10 15.5 10 8.5");
+  play.setAttribute("points", "10 9 15 12 10 15 10 9");
   play.setAttribute("fill", "currentColor");
   svg.appendChild(play);
 
@@ -232,15 +231,27 @@ function extractHostname(rawUrl) {
   }
 }
 
-function isYouTubeUrl(rawUrl) {
+function extractYouTubeHostKind(rawUrl) {
   const host = extractHostname(rawUrl);
-  if (!host) return false;
-  return (
+  if (!host) return null;
+  if (host === "music.youtube.com" || host.endsWith(".music.youtube.com")) return "music";
+  if (
     host === "youtube.com" ||
-    host.endsWith(".youtube.com") ||
+    host === "m.youtube.com" ||
     host === "youtu.be" ||
     host === "youtube-nocookie.com"
-  );
+  ) {
+    return "youtube";
+  }
+  return null;
+}
+
+function isYouTubeUrl(rawUrl) {
+  return extractYouTubeHostKind(rawUrl) === "youtube";
+}
+
+function isYouTubeMusicUrl(rawUrl) {
+  return extractYouTubeHostKind(rawUrl) === "music";
 }
 
 function formatSeconds(sec) {
@@ -750,6 +761,9 @@ const MODULE_CSS = `
 .wv-yt-action.is-active:hover {
   background-color: var(--background-modifier-hover) !important;
 }
+.wv-yt-action.is-non-yt {
+  display: none !important;
+}
 .wv-yt-badge {
   position: absolute;
   top: -3px;
@@ -1000,6 +1014,8 @@ function buildGuestEnhancerPayload(config) {
       filters: Object.assign({}, cfg.filters || {}),
       lastVideoId: null,
       qualityAppliedFor: null,
+      qualityLockedTarget: null,
+      qualityLockUntil: 0,
       qualityWaitCount: 0,
       autoplayHandledFor: null,
       cinemaAppliedFor: null,
@@ -1029,7 +1045,8 @@ function buildGuestEnhancerPayload(config) {
     const getHost = () => (location.hostname || "").toLowerCase().replace(/^www\\./, "");
     const isYtHost = () => {
       const h = getHost();
-      return h === "youtube.com" || h.endsWith(".youtube.com") || h === "youtu.be" || h === "youtube-nocookie.com";
+      if (h === "music.youtube.com" || h.endsWith(".music.youtube.com")) return false;
+      return h === "youtube.com" || h === "m.youtube.com" || h === "youtu.be" || h === "youtube-nocookie.com";
     };
     if (!isYtHost()) return false;
 
@@ -1192,13 +1209,57 @@ function buildGuestEnhancerPayload(config) {
       updateToolbarUi();
     };
 
+    const QUALITY_PIXELS = {
+      highres: 4320,
+      hd2160: 2160,
+      hd1440: 1440,
+      hd1080: 1080,
+      hd720: 720,
+      large: 480,
+      medium: 360,
+      small: 240,
+      tiny: 144
+    };
+
     const applyPreferredQuality = () => {
       const target = state.config.preferredQuality || "auto";
-      if (target === "auto") return;
       const vid = getVideoId();
-      if (!vid || state.qualityAppliedFor === vid) return;
+      if (!vid) return;
+      const key = vid + "|" + target;
       const player = getPlayer();
       if (!player || typeof player.getAvailableQualityLevels !== "function") return;
+
+      if (target === "auto") {
+        if (state.qualityAppliedFor !== key) {
+          try {
+            if (typeof player.setPlaybackQualityRange === "function") {
+              player.setPlaybackQualityRange("tiny", "highres");
+            }
+            if (typeof player.setPlaybackQuality === "function") {
+              player.setPlaybackQuality("auto");
+            }
+          } catch (_) {}
+          state.qualityAppliedFor = key;
+          state.qualityLockedTarget = null;
+          state.qualityLockUntil = 0;
+        }
+        return;
+      }
+
+      if (state.qualityAppliedFor === key) {
+        // Guard first 5 seconds after load against YouTube reverting preferred quality to Auto/highres
+        if (state.qualityLockedTarget && state.qualityLockUntil > Date.now()) {
+          try {
+            const curPref = typeof player.getPreferredQuality === "function" ? player.getPreferredQuality() : "";
+            if (curPref && curPref !== state.qualityLockedTarget && (curPref === "auto" || curPref === "highres")) {
+              player.setPlaybackQualityRange?.(state.qualityLockedTarget, state.qualityLockedTarget);
+              player.setPlaybackQuality?.(state.qualityLockedTarget);
+            }
+          } catch (_) {}
+        }
+        return;
+      }
+
       try {
         const avail = player.getAvailableQualityLevels() || [];
         if (!avail.length) return;
@@ -1217,15 +1278,29 @@ function buildGuestEnhancerPayload(config) {
             break;
           }
         }
-        if (!chosen) chosen = avail[0];
+        if (!chosen) chosen = avail.find((q) => q !== "auto") || avail[0];
         if (chosen && chosen !== "auto") {
+          try {
+            const px = QUALITY_PIXELS[chosen] || 1080;
+            const now = Date.now();
+            localStorage.setItem(
+              "yt-player-quality",
+              JSON.stringify({
+                data: JSON.stringify({ quality: px, previousQuality: 0 }),
+                expiration: now + 2592000000,
+                creation: now
+              })
+            );
+          } catch (_) {}
           if (typeof player.setPlaybackQualityRange === "function") {
-            player.setPlaybackQualityRange(chosen, "highres");
+            player.setPlaybackQualityRange(chosen, chosen);
           }
           if (typeof player.setPlaybackQuality === "function") {
             player.setPlaybackQuality(chosen);
           }
-          state.qualityAppliedFor = vid;
+          state.qualityAppliedFor = key;
+          state.qualityLockedTarget = chosen;
+          state.qualityLockUntil = Date.now() + 5000;
         }
       } catch (_) {}
     };
@@ -1813,6 +1888,7 @@ function buildGuestEnhancerPayload(config) {
               showHud("Auto-Paused");
             }
           }
+          applyPreferredQuality();
         });
 
         video.addEventListener("timeupdate", () => {
@@ -1913,6 +1989,153 @@ function buildGuestEnhancerPayload(config) {
       }
     };
 
+    const handleGuestEnhancerKey = (key, shiftKey, altKey) => {
+      if (!state.config.enabled || !state.config.keyboardShortcuts) return false;
+      const k = String(key || "");
+      const low = k.toLowerCase();
+      if (k === "[" && !altKey && !shiftKey) {
+        applyPlaybackSpeed(state.currentSpeed - (state.config.speedStep || 0.25), true);
+        return true;
+      }
+      if (k === "]" && !altKey && !shiftKey) {
+        applyPlaybackSpeed(state.currentSpeed + (state.config.speedStep || 0.25), true);
+        return true;
+      }
+      if (k === "\\\\" && !altKey && !shiftKey) {
+        applyPlaybackSpeed(state.config.defaultSpeed || 1.0, true);
+        return true;
+      }
+      if (low === "c" && altKey && !shiftKey) {
+        toggleCinemaMode();
+        return true;
+      }
+      if (low === "l" && shiftKey && !altKey) {
+        toggleLoop();
+        return true;
+      }
+      if (low === "a" && shiftKey && !altKey) {
+        setLoopPointA();
+        return true;
+      }
+      if (low === "b" && shiftKey && !altKey) {
+        setLoopPointB();
+        return true;
+      }
+      if (low === "x" && shiftKey && !altKey) {
+        clearAbLoop();
+        return true;
+      }
+      if (low === "p" && altKey && !shiftKey) {
+        void togglePipOrMini();
+        return true;
+      }
+      if (low === "s" && altKey && !shiftKey) {
+        requestScreenshot();
+        return true;
+      }
+      if (low === "n" && altKey && !shiftKey) {
+        requestTimestampNote();
+        return true;
+      }
+      return false;
+    };
+
+    const handleGuestNativeKey = (key, shiftKey) => {
+      const player = getPlayer();
+      const video = getVideo();
+      if (!video) return false;
+      const k = String(key || "");
+      const low = k.toLowerCase();
+      player?.focus?.({ preventScroll: true });
+      if ((k === " " || low === "k") && !shiftKey) {
+        if (video.paused) void video.play();
+        else video.pause();
+        return true;
+      }
+      if (k === "ArrowLeft" && !shiftKey) {
+        video.currentTime = Math.max(0, video.currentTime - 5);
+        return true;
+      }
+      if (k === "ArrowRight" && !shiftKey) {
+        video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
+        return true;
+      }
+      if (low === "j" && !shiftKey) {
+        video.currentTime = Math.max(0, video.currentTime - 10);
+        return true;
+      }
+      if (low === "l" && !shiftKey) {
+        video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10);
+        return true;
+      }
+      if (k === "ArrowUp" && !shiftKey) {
+        video.muted = false;
+        video.volume = Math.min(1, video.volume + 0.05);
+        showHud("Volume: " + Math.round(video.volume * 100) + "%");
+        return true;
+      }
+      if (k === "ArrowDown" && !shiftKey) {
+        video.volume = Math.max(0, video.volume - 0.05);
+        showHud("Volume: " + Math.round(video.volume * 100) + "%");
+        return true;
+      }
+      if (k === "Home" && !shiftKey) {
+        video.currentTime = 0;
+        return true;
+      }
+      if (k === "End" && !shiftKey && Number.isFinite(video.duration)) {
+        video.currentTime = video.duration;
+        return true;
+      }
+      if (low === "m" && !shiftKey) {
+        video.muted = !video.muted;
+        showHud(video.muted ? "Muted" : "Unmuted");
+        return true;
+      }
+      if (low === "f" && !shiftKey) {
+        document.querySelector(".ytp-fullscreen-button")?.click();
+        setTimeout(() => getPlayer()?.focus?.({ preventScroll: true }), 40);
+        return true;
+      }
+      if (k === "Escape" && !shiftKey) {
+        if (document.fullscreenElement) {
+          void document.exitFullscreen?.();
+          return true;
+        }
+        if (player?.classList?.contains("ytp-fullscreen")) {
+          document.querySelector(".ytp-fullscreen-button")?.click();
+          setTimeout(() => getPlayer()?.focus?.({ preventScroll: true }), 40);
+          return true;
+        }
+        return false;
+      }
+      if (low === "t" && !shiftKey) {
+        document.querySelector(".ytp-size-button")?.click();
+        return true;
+      }
+      if (low === "c" && !shiftKey) {
+        document.querySelector(".ytp-subtitles-button")?.click();
+        return true;
+      }
+      if (low === "i" && !shiftKey) {
+        document.querySelector(".ytp-miniplayer-button")?.click();
+        return true;
+      }
+      if (k.length === 1 && k >= "0" && k <= "9" && !shiftKey && Number.isFinite(video.duration)) {
+        video.currentTime = (Number(k) / 10) * video.duration;
+        return true;
+      }
+      if (k === "<" || (k === "," && shiftKey)) {
+        applyPlaybackSpeed(state.currentSpeed - 0.25, true);
+        return true;
+      }
+      if (k === ">" || (k === "." && shiftKey)) {
+        applyPlaybackSpeed(state.currentSpeed + 0.25, true);
+        return true;
+      }
+      return false;
+    };
+
     state.handlers = {
       handleNavigation,
       tickMaintenance,
@@ -1926,6 +2149,8 @@ function buildGuestEnhancerPayload(config) {
       togglePipOrMini,
       requestScreenshot,
       requestTimestampNote,
+      handleGuestNativeKey,
+      handleGuestEnhancerKey,
       getPlayer,
       getVideo,
       showHud
@@ -1971,7 +2196,7 @@ function buildGuestEnhancerPayload(config) {
         { passive: false, capture: true }
       );
 
-      // In-page keyboard shortcuts (non-conflicting with YouTube native keys + native focus rescue)
+      // In-page keyboard shortcuts (non-conflicting with YouTube native keys + fullscreen/focus rescue)
       document.addEventListener(
         "keydown",
         (e) => {
@@ -1981,101 +2206,42 @@ function buildGuestEnhancerPayload(config) {
           if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
           if (e.ctrlKey || e.metaKey) return;
 
-          // Rescue focus-sensitive YouTube native shortcuts (Space, Arrows, Home, End) when focus is on body/bar instead of #movie_player
-          if (
-            state.config.ensureNativeShortcuts !== false &&
-            !e.altKey &&
-            !e.shiftKey &&
-            location.pathname === "/watch" &&
-            !(t && t.closest && t.closest(".html5-video-player"))
-          ) {
+          if (h.handleGuestEnhancerKey?.(e.key, e.shiftKey, e.altKey)) {
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+
+          if (e.altKey) return;
+
+          if (state.config.ensureNativeShortcuts !== false && location.pathname === "/watch") {
             const player = h.getPlayer();
             const video = h.getVideo();
             if (player && video) {
-              if (e.key === " " || e.code === "Space") {
-                e.preventDefault();
-                player.focus({ preventScroll: true });
-                if (video.paused) void video.play();
-                else video.pause();
-                return;
-              }
-              if (e.key === "ArrowLeft") {
-                e.preventDefault();
-                player.focus({ preventScroll: true });
-                video.currentTime = Math.max(0, video.currentTime - 5);
-                return;
-              }
-              if (e.key === "ArrowRight") {
-                e.preventDefault();
-                player.focus({ preventScroll: true });
-                video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
-                return;
-              }
-              if (e.key === "ArrowUp") {
-                e.preventDefault();
-                player.focus({ preventScroll: true });
-                video.muted = false;
-                video.volume = Math.min(1, video.volume + 0.05);
-                h.showHud("Volume: " + Math.round(video.volume * 100) + "%");
-                return;
-              }
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                player.focus({ preventScroll: true });
-                video.volume = Math.max(0, video.volume - 0.05);
-                h.showHud("Volume: " + Math.round(video.volume * 100) + "%");
-                return;
-              }
-              if (e.key === "Home") {
-                e.preventDefault();
-                player.focus({ preventScroll: true });
-                video.currentTime = 0;
-                return;
-              }
-              if (e.key === "End" && Number.isFinite(video.duration)) {
-                e.preventDefault();
-                player.focus({ preventScroll: true });
-                video.currentTime = video.duration;
-                return;
+              const focusedOnPlayer = t === player || document.activeElement === player;
+              const inVolPanel = Boolean(t && t.closest && t.closest(".ytp-volume-panel"));
+              const isFullscreen =
+                Boolean(document.fullscreenElement) || state.isFullscreen || player.classList.contains("ytp-fullscreen");
+              // Rescue native shortcuts when focus drifted onto inner divs, toolbar buttons, or fullscreen chrome
+              if ((!focusedOnPlayer && !inVolPanel) || (e.key === "Escape" && isFullscreen && !document.fullscreenElement)) {
+                if (h.handleGuestNativeKey?.(e.key, e.shiftKey)) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }
               }
             }
           }
+        },
+        true
+      );
 
-          if (!state.config.keyboardShortcuts) return;
-
-          if (e.key === "[" && !e.altKey && !e.shiftKey) {
-            e.preventDefault();
-            h.applyPlaybackSpeed(state.currentSpeed - (state.config.speedStep || 0.25), true);
-          } else if (e.key === "]" && !e.altKey && !e.shiftKey) {
-            e.preventDefault();
-            h.applyPlaybackSpeed(state.currentSpeed + (state.config.speedStep || 0.25), true);
-          } else if (e.key === "\\\\" && !e.altKey && !e.shiftKey) {
-            e.preventDefault();
-            h.applyPlaybackSpeed(state.config.defaultSpeed || 1.0, true);
-          } else if (e.key.toLowerCase() === "c" && e.altKey && !e.shiftKey) {
-            e.preventDefault();
-            h.toggleCinemaMode();
-          } else if (e.key.toLowerCase() === "l" && e.shiftKey && !e.altKey) {
-            e.preventDefault();
-            h.toggleLoop();
-          } else if (e.key.toLowerCase() === "a" && e.shiftKey && !e.altKey) {
-            e.preventDefault();
-            h.setLoopPointA();
-          } else if (e.key.toLowerCase() === "b" && e.shiftKey && !e.altKey) {
-            e.preventDefault();
-            h.setLoopPointB();
-          } else if (e.key.toLowerCase() === "x" && e.shiftKey && !e.altKey) {
-            e.preventDefault();
-            h.clearAbLoop();
-          } else if (e.key.toLowerCase() === "p" && e.altKey && !e.shiftKey) {
-            e.preventDefault();
-            void h.togglePipOrMini();
-          } else if (e.key.toLowerCase() === "s" && e.altKey && !e.shiftKey) {
-            e.preventDefault();
-            h.requestScreenshot();
-          } else if (e.key.toLowerCase() === "n" && e.altKey && !e.shiftKey) {
-            e.preventDefault();
-            h.requestTimestampNote();
+      // Keep focus on #movie_player when clicking the Fullscreen toggle button
+      document.addEventListener(
+        "click",
+        (e) => {
+          if (e.target && e.target.closest && e.target.closest(".ytp-fullscreen-button")) {
+            setTimeout(() => state.handlers?.getPlayer?.()?.focus?.({ preventScroll: true }), 40);
+            setTimeout(() => state.handlers?.getPlayer?.()?.focus?.({ preventScroll: true }), 180);
           }
         },
         true
@@ -2108,6 +2274,8 @@ function buildGuestEnhancerPayload(config) {
       document.addEventListener("fullscreenchange", () => {
         state.isFullscreen = !!document.fullscreenElement;
         state.handlers?.syncMiniPlayerClass?.();
+        setTimeout(() => state.handlers?.getPlayer?.()?.focus?.({ preventScroll: true }), 40);
+        setTimeout(() => state.handlers?.getPlayer?.()?.focus?.({ preventScroll: true }), 180);
       });
 
       window.addEventListener("yt-navigate-finish", () => setTimeout(() => state.handlers?.handleNavigation?.(), 80));
@@ -2176,76 +2344,10 @@ function buildGuestEnhancerPayload(config) {
         const v = getVideo();
         if (v && !v.paused) v.pause();
       },
-      handleNativeKey: (key, shiftKey) => {
-        const player = getPlayer();
-        const video = getVideo();
-        if (!video) return false;
-        const low = String(key || "").toLowerCase();
-        player?.focus?.({ preventScroll: true });
-        if ((key === " " || low === "k") && !shiftKey) {
-          if (video.paused) void video.play();
-          else video.pause();
-          return true;
-        }
-        if (key === "ArrowLeft" && !shiftKey) {
-          video.currentTime = Math.max(0, video.currentTime - 5);
-          return true;
-        }
-        if (key === "ArrowRight" && !shiftKey) {
-          video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 5);
-          return true;
-        }
-        if (low === "j" && !shiftKey) {
-          video.currentTime = Math.max(0, video.currentTime - 10);
-          return true;
-        }
-        if (low === "l" && !shiftKey) {
-          video.currentTime = Math.min(video.duration || Infinity, video.currentTime + 10);
-          return true;
-        }
-        if (key === "ArrowUp" && !shiftKey) {
-          video.muted = false;
-          video.volume = Math.min(1, video.volume + 0.05);
-          return true;
-        }
-        if (key === "ArrowDown" && !shiftKey) {
-          video.volume = Math.max(0, video.volume - 0.05);
-          return true;
-        }
-        if (low === "m" && !shiftKey) {
-          video.muted = !video.muted;
-          return true;
-        }
-        if (low === "f" && !shiftKey) {
-          document.querySelector(".ytp-fullscreen-button")?.click();
-          return true;
-        }
-        if (low === "t" && !shiftKey) {
-          document.querySelector(".ytp-size-button")?.click();
-          return true;
-        }
-        if (low === "c" && !shiftKey) {
-          document.querySelector(".ytp-subtitles-button")?.click();
-          return true;
-        }
-        if (low === "i" && !shiftKey) {
-          document.querySelector(".ytp-miniplayer-button")?.click();
-          return true;
-        }
-        if (key >= "0" && key <= "9" && !shiftKey && Number.isFinite(video.duration)) {
-          video.currentTime = (Number(key) / 10) * video.duration;
-          return true;
-        }
-        if ((key === "<" || (key === "," && shiftKey))) {
-          applyPlaybackSpeed(state.currentSpeed - 0.25, true);
-          return true;
-        }
-        if ((key === ">" || (key === "." && shiftKey))) {
-          applyPlaybackSpeed(state.currentSpeed + 0.25, true);
-          return true;
-        }
-        return false;
-      },
+      focusPlayer: () => getPlayer()?.focus?.({ preventScroll: true }),
+      handleNativeKey: (key, shiftKey) => state.handlers?.handleGuestNativeKey?.(key, shiftKey) || false,
+      handleEnhancerKey: (key, shiftKey, altKey) =>
+        state.handlers?.handleGuestEnhancerKey?.(key, shiftKey, altKey) || false,
       setSpeed: (val) => applyPlaybackSpeed(val, true),
       stepSpeed: (delta) => applyPlaybackSpeed(state.currentSpeed + delta, true),
       setBoost: (pct) => {
@@ -3204,6 +3306,7 @@ class WebViewerYouTubeEnhancerModule {
     this.lastMarkdownLeaf = null;
     this.lastYouTubeView = null;
     this.lastPlayingView = null;
+    this.fullscreenView = null;
     this.moduleSettings = cloneDefaultSettings();
   }
 
@@ -3243,11 +3346,67 @@ class WebViewerYouTubeEnhancerModule {
     if (e.shiftKey) {
       return low === "n" || low === "p" || k === "<" || k === ">" || k === "," || k === "." || k === "?" || k === "+";
     }
-    if (k === " " || k === "ArrowLeft" || k === "ArrowRight" || k === "ArrowUp" || k === "ArrowDown" || k === "Home" || k === "End") {
+    if (
+      k === " " ||
+      k === "ArrowLeft" ||
+      k === "ArrowRight" ||
+      k === "ArrowUp" ||
+      k === "ArrowDown" ||
+      k === "Home" ||
+      k === "End" ||
+      k === "Escape"
+    ) {
       return true;
     }
     if (k.length === 1 && k >= "0" && k <= "9") return true;
     return ["k", "j", "l", "m", "f", "t", "c", "i", ",", ".", "-", "=", "+"].includes(low);
+  }
+
+  isYouTubeEnhancerKeyEvent(e) {
+    if (!e || e.ctrlKey || e.metaKey || !this.moduleSettings.keyboardShortcuts) return false;
+    const k = e.key || "";
+    const low = k.toLowerCase();
+    if (!e.altKey && !e.shiftKey) {
+      return k === "[" || k === "]" || k === "\\";
+    }
+    if (e.shiftKey && !e.altKey) {
+      return low === "l" || low === "a" || low === "b" || low === "x";
+    }
+    if (e.altKey && !e.shiftKey) {
+      return low === "c" || low === "p" || low === "s" || low === "n";
+    }
+    return false;
+  }
+
+  findYouTubeViewForWindow(win) {
+    const doc = win?.document;
+    const fsEl = doc?.fullscreenElement || null;
+    if (fsEl) {
+      for (const view of this.trackedViews) {
+        const wv = this.resolveWebview(view);
+        if (wv && (fsEl === wv || fsEl.contains?.(wv) || wv.contains?.(fsEl)) && isYouTubeUrl(this.getWebviewUrl(view))) {
+          return view;
+        }
+      }
+    }
+    if (this.fullscreenView && this.trackedViews.has(this.fullscreenView)) {
+      const fsDoc = this.fullscreenView.containerEl?.ownerDocument;
+      if (!doc || fsDoc === doc) {
+        if (isYouTubeUrl(this.getWebviewUrl(this.fullscreenView))) return this.fullscreenView;
+      }
+    }
+    const activeView = this.ctx.app?.workspace?.activeLeaf?.view;
+    if (activeView) {
+      const viewDoc = activeView.containerEl?.ownerDocument;
+      if (
+        (!viewDoc || !doc || viewDoc === doc) &&
+        (activeView.getViewType?.() === "webviewer" || this.resolveWebview(activeView)) &&
+        isYouTubeUrl(this.getWebviewUrl(activeView))
+      ) {
+        return activeView;
+      }
+    }
+    return null;
   }
 
   attachWindowKeyOverride(win) {
@@ -3256,15 +3415,12 @@ class WebViewerYouTubeEnhancerModule {
 
     const onKeyDown = (e) => {
       if (!this.moduleSettings.enabled || this.moduleSettings.ensureNativeShortcuts === false) return;
-      if (!this.isYouTubeNativeKeyEvent(e)) return;
+      const isNative = this.isYouTubeNativeKeyEvent(e);
+      const isEnhancer = this.isYouTubeEnhancerKeyEvent(e);
+      if (!isNative && !isEnhancer) return;
 
-      const app = this.ctx.app;
-      const activeView = app?.workspace?.activeLeaf?.view;
+      const activeView = this.findYouTubeViewForWindow(win);
       if (!activeView) return;
-      const viewDoc = activeView.containerEl?.ownerDocument;
-      if (viewDoc && win.document && viewDoc !== win.document) return;
-      if (!(activeView.getViewType?.() === "webviewer" || this.resolveWebview(activeView))) return;
-      if (!isYouTubeUrl(this.getWebviewUrl(activeView))) return;
 
       const target = e.target;
       const activeEl = win.document?.activeElement;
@@ -3279,19 +3435,41 @@ class WebViewerYouTubeEnhancerModule {
 
       const wv = this.resolveWebview(activeView);
       if (!wv) return;
+      const isFsHost = Boolean(win.document?.fullscreenElement === wv || this.fullscreenView === activeView);
+
+      if (e.key === "Escape" && !isFsHost) return;
 
       if (target === wv || activeEl === wv) {
-        // Let <webview> handle the native key directly without Obsidian global/plugin hotkeys swallowing it
+        // Let <webview> handle the key directly without Obsidian global/plugin hotkeys swallowing it
         e.stopPropagation();
         return;
       }
 
-      // Focus landed on Web Viewer leaf wrapper/header: route native key straight into YouTube
+      // Focus landed on Web Viewer leaf wrapper/fullscreen host: route straight into YouTube
       e.preventDefault();
       e.stopPropagation();
       try {
         wv.focus?.();
       } catch (_) {}
+
+      if (isEnhancer && typeof wv.executeJavaScript === "function") {
+        try {
+          void wv.executeJavaScript(
+            `window.__obsYtEnhancerApi?.handleEnhancerKey(${JSON.stringify(e.key)}, ${Boolean(e.shiftKey)}, ${Boolean(e.altKey)})`
+          );
+          return;
+        } catch (_) {}
+      }
+
+      const isPunct = ["<", ">", ",", ".", "[", "]", "\\", "-", "=", "+"].includes(e.key);
+      if (isPunct && typeof wv.executeJavaScript === "function") {
+        try {
+          void wv.executeJavaScript(
+            `window.__obsYtEnhancerApi?.handleNativeKey(${JSON.stringify(e.key)}, ${Boolean(e.shiftKey)})`
+          );
+          return;
+        } catch (_) {}
+      }
 
       if (typeof wv.sendInputEvent === "function") {
         const keyMap = {
@@ -3795,11 +3973,38 @@ class WebViewerYouTubeEnhancerModule {
         }
       };
 
+      const onEnterHtmlFs = () => {
+        this.fullscreenView = view;
+        const focusBoth = () => {
+          try {
+            webview.focus?.();
+          } catch (_) {}
+          try {
+            void webview.executeJavaScript?.("window.__obsYtEnhancerApi?.focusPlayer?.()");
+          } catch (_) {}
+        };
+        focusBoth();
+        setTimeout(focusBoth, 50);
+        setTimeout(focusBoth, 180);
+        setTimeout(focusBoth, 350);
+      };
+      const onLeaveHtmlFs = () => {
+        if (this.fullscreenView === view) this.fullscreenView = null;
+        setTimeout(() => {
+          try {
+            webview.focus?.();
+            void webview.executeJavaScript?.("window.__obsYtEnhancerApi?.focusPlayer?.()");
+          } catch (_) {}
+        }, 60);
+      };
+
       webview.addEventListener("did-attach", onApply);
       webview.addEventListener("dom-ready", onApply);
       webview.addEventListener("did-navigate", onApply);
       webview.addEventListener("did-finish-load", onApply);
       webview.addEventListener("did-navigate-in-page", onApply);
+      webview.addEventListener("enter-html-full-screen", onEnterHtmlFs);
+      webview.addEventListener("leave-html-full-screen", onLeaveHtmlFs);
       webview.addEventListener("console-message", onConsole);
 
       viewCleanups.push(() => {
@@ -3808,6 +4013,8 @@ class WebViewerYouTubeEnhancerModule {
         webview.removeEventListener("did-navigate", onApply);
         webview.removeEventListener("did-finish-load", onApply);
         webview.removeEventListener("did-navigate-in-page", onApply);
+        webview.removeEventListener("enter-html-full-screen", onEnterHtmlFs);
+        webview.removeEventListener("leave-html-full-screen", onLeaveHtmlFs);
         webview.removeEventListener("console-message", onConsole);
       });
     }
@@ -4149,10 +4356,12 @@ class WebViewerYouTubeEnhancerModule {
     const binding = this.viewBindings.get(view);
     if (!binding || !binding.actionBtn || !binding.badgeEl) return;
 
-    const isYt = isYouTubeUrl(this.getWebviewUrl(view)) && this.moduleSettings.enabled;
+    const rawUrl = this.getWebviewUrl(view);
+    const isYt = isYouTubeUrl(rawUrl) && this.moduleSettings.enabled;
     const st = binding.webview ? this.tabStates.get(binding.webview) : null;
 
     binding.actionBtn.toggleClass("is-active", isYt);
+    binding.actionBtn.toggleClass("is-non-yt", Boolean(rawUrl && !isYt));
 
     let badgeText = "";
     if (isYt && this.moduleSettings.showHeaderBadge !== false && st) {
@@ -4200,6 +4409,8 @@ export {
   buildDistractionCss,
   buildGuestEnhancerPayload,
   normalizeImportedSettings,
+  extractYouTubeHostKind,
   isYouTubeUrl,
+  isYouTubeMusicUrl,
   formatSeconds
 };

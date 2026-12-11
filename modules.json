@@ -56,23 +56,34 @@
   {
     "id": "webviewer-adblock",
     "name": "Web Viewer AdBlock",
-    "version": "1.0.1",
+    "version": "1.0.2",
     "description": "Full-featured AdBlock engine for Obsidian Web Viewer with EasyList/AdGuard filter lists, cosmetic element hiding, YouTube & video ad blocking, popup/anti-adblock defense, per-site allowlisting, and visual ad zapper.",
     "icon": "shield-check",
     "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/webviewer-adblock.js",
     "minPluginVersion": "3.3.0",
-    "integrity": "4c11b912ec66cbf2f8a1230eeca73983c77f6f3b9e7db789e0f44e490ff50646",
+    "integrity": "b75d161d6089445d6fe1fe2158ac9fe7473abe5b715754525f82d5de3c59fcb6",
+    "readme": "https://github.com/amarjt/sync-engine-modules"
+  },
+  {
+    "id": "webviewer-pwa",
+    "name": "Web Viewer PWA Installer",
+    "version": "1.0.0",
+    "description": "Install any website opened in Obsidian Web Viewer as a distraction-free standalone PWA app window with monochrome webpage favicons, Ribbon launchers, Bookmark interception, minimal app header controls, and Single/Multi window reuse.",
+    "icon": "app-window",
+    "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/webviewer-pwa.js",
+    "minPluginVersion": "3.3.0",
+    "integrity": "8a5399c1f7cf11ae3595820c7efa0f753ba893d531f96f9c2e23505c4ccaf90d",
     "readme": "https://github.com/amarjt/sync-engine-modules"
   },
   {
     "id": "webviewer-youtube-enhancer",
     "name": "Web Viewer YouTube Enhancer",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Enhancer for YouTube inside Obsidian Web Viewer with speed/volume wheel controls, A-B & full loop, cinema mode, auto-quality, codec preferences, mini-player/PiP, video filters, screenshot capture, distraction hiding, and timestamped Obsidian note linking.",
     "icon": "play-circle",
     "main": "https://raw.githubusercontent.com/amarjt/sync-engine-modules/main/modules/webviewer-youtube-enhancer.js",
     "minPluginVersion": "3.3.0",
-    "integrity": "701b4e86f9096eeea47c31ae4687c6dccb94ea6998735e82e2f02d1ae36829d8",
+    "integrity": "e83926ded1c3023d7235f66e09beefecacf3d8ff0a94334e6a3011587ead5d1d",
     "readme": "https://github.com/amarjt/sync-engine-modules"
   },
   {

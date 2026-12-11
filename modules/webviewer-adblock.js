@@ -3,7 +3,7 @@ id: webviewer-adblock
 name: Web Viewer AdBlock
 icon: shield-check
 description: Full-featured AdBlock engine for Obsidian Web Viewer with EasyList/AdGuard filter lists, cosmetic element hiding, YouTube & video ad blocking, popup/anti-adblock defense, per-site allowlisting, and visual ad zapper.
-version: 1.0.1
+version: 1.0.2
 readme: https://github.com/amarjt/sync-engine-modules
 minPluginVersion: 3.3.0
 */
@@ -833,6 +833,9 @@ function buildGuestShieldPayload(config) {
       pickerActive: false,
       pickerPickedSelector: null,
       pickerCancelled: false,
+      wasAdPlaying: false,
+      preAdMuted: null,
+      lastSkippedAdKey: "",
       config: cfg
     };
     state.config = cfg;
@@ -968,14 +971,49 @@ function buildGuestShieldPayload(config) {
           btn.click();
           recordBlock("youtube", "Auto-clicked Skip Ad");
         });
-        const player = document.querySelector(".html5-video-player");
+        const player = document.querySelector("#movie_player") || document.querySelector(".html5-video-player");
         const video = document.querySelector("video.html5-main-video");
-        if (player && video && (player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting"))) {
-          video.muted = true;
-          if (Number.isFinite(video.duration) && video.duration > 0 && video.currentTime < video.duration - 0.1) {
-            video.currentTime = video.duration;
-            recordBlock("youtube", "Fast-forwarded video ad");
+        let urlVid = "";
+        try {
+          urlVid = new URL(location.href).searchParams.get("v") || "";
+        } catch (_) {}
+        const playerVid =
+          player && typeof player.getVideoData === "function" ? String(player.getVideoData()?.video_id || "") : "";
+        const adUi = player?.querySelector?.(
+          ".ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-ad-preview-container, .ytp-ad-simple-ad-badge, .ytp-ad-duration-remaining"
+        );
+        const hasVisibleAdUi = Boolean(adUi && (adUi.offsetParent !== null || adUi.getBoundingClientRect?.().height > 0));
+        const hasVisibleSkip = Array.from(skipBtns).some(
+          (btn) => btn.offsetParent !== null || btn.getBoundingClientRect?.().height > 0
+        );
+        const hasAdClass = Boolean(
+          player && (player.classList.contains("ad-showing") || player.classList.contains("ad-interrupting"))
+        );
+        const notUnstarted = !player?.classList?.contains("unstarted-mode");
+        const isMainWatchVideo = Boolean(urlVid && playerVid && playerVid === urlVid);
+        const isRealVideoAd = hasAdClass && notUnstarted && !isMainWatchVideo && (hasVisibleAdUi || hasVisibleSkip);
+
+        if (isRealVideoAd && video && video.readyState >= 2) {
+          if (!state.wasAdPlaying) {
+            state.preAdMuted = video.muted;
+            state.wasAdPlaying = true;
           }
+          video.muted = true;
+          if (Number.isFinite(video.duration) && video.duration > 0 && video.duration <= 180) {
+            const adKey = (video.currentSrc || "") + "|" + Math.round(video.duration);
+            if (state.lastSkippedAdKey !== adKey && video.currentTime < video.duration - 0.1) {
+              state.lastSkippedAdKey = adKey;
+              video.currentTime = video.duration;
+              recordBlock("youtube", "Fast-forwarded video ad");
+            }
+          }
+        } else if (state.wasAdPlaying && (!hasAdClass || isMainWatchVideo)) {
+          if (video && typeof state.preAdMuted === "boolean") {
+            video.muted = state.preAdMuted;
+          }
+          state.wasAdPlaying = false;
+          state.preAdMuted = null;
+          state.lastSkippedAdKey = "";
         }
         const closeOverlay = document.querySelectorAll(".ytp-ad-overlay-close-button");
         closeOverlay.forEach((btn) => {
@@ -984,6 +1022,8 @@ function buildGuestShieldPayload(config) {
         });
       } catch (_) {}
     };
+
+    state.tickYouTubeAds = tickYouTubeAds;
 
     if (!state.installed) {
       state.installed = true;
@@ -1146,7 +1186,7 @@ function buildGuestShieldPayload(config) {
             }
           }
         }
-        if (isYouTube) tickYouTubeAds();
+        if (isYouTube) state.tickYouTubeAds?.();
       });
 
       const rootTarget = document.documentElement || document;
@@ -1154,12 +1194,14 @@ function buildGuestShieldPayload(config) {
         mo.observe(rootTarget, { childList: true, subtree: true });
       }
       setTimeout(scanDocumentAds, 300);
-      setInterval(() => {
-        if (isYouTube) tickYouTubeAds();
-      }, 650);
     } else if (isYouTube) {
       tickYouTubeAds();
     }
+
+    if (state.ytInterval) clearInterval(state.ytInterval);
+    state.ytInterval = setInterval(() => {
+      if (isYouTube) state.tickYouTubeAds?.();
+    }, 650);
 
     // Helper API polled safely by Obsidian module
     window.__obsAdblockApi = {
@@ -1620,7 +1662,7 @@ class WebViewerAdBlockSettingTab extends BasePluginSettingTab {
       manifest: {
         id,
         name: moduleInstance ? moduleInstance.getModuleName() : DEFAULT_MODULE_NAME,
-        version: "1.0.1",
+        version: "1.0.2",
         minAppVersion: "1.8.0",
         description: "Full-featured AdBlock engine for Obsidian Web Viewer"
       }
